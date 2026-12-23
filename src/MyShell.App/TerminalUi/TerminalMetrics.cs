@@ -45,23 +45,25 @@ public sealed class TerminalMetrics
     /// <param name="lineSpacing">行距倍数，1 表示紧贴字体的行高。</param>
     /// <param name="scale">屏幕缩放比例。</param>
     /// <param name="wideFamily">宽字符（中日韩文字）用的字体；为空时用主字体加系统回退。</param>
-    public static TerminalMetrics Create(FontManager fonts, string family, float fontSize, float lineSpacing, float scale, string? wideFamily = null)
+    /// <param name="boldStyle">整块终端都用粗体（Xshell 字体样式选 Normal / Bold）。</param>
+    public static TerminalMetrics Create(FontManager fonts, string family, float fontSize, float lineSpacing, float scale, string? wideFamily = null, bool boldStyle = false)
     {
-        var query = new FontQuery(family);
+        var query = boldStyle ? new FontQuery(family, FontWeight.Bold) : new FontQuery(family);
         var primary = fonts.Match(query) ?? throw new InvalidOperationException($"找不到字体：{family}");
         var boldQuery = new FontQuery(family, FontWeight.Bold);
         var boldMatch = fonts.Match(boldQuery);
-        // 没有单独的粗体时字体管理器会把常规字形原样返回
-        var bold = boldMatch is { } b && !ReferenceEquals(b, primary) ? b : null;
+        // 没有单独的粗体时字体管理器会把常规字形原样返回；整块已经是粗体时不再另找粗体
+        var bold = boldStyle ? null : boldMatch is { } b && !ReferenceEquals(b, primary) ? b : null;
 
         // 双字体：宽字符单独用指定的字体（与主字体一样时不用另外处理）
         FontFace? wide = null, wideBold = null;
         if (!string.IsNullOrWhiteSpace(wideFamily) && !wideFamily.Equals(family, StringComparison.OrdinalIgnoreCase))
         {
-            if (fonts.Match(new FontQuery(wideFamily)) is { } wideFace && !ReferenceEquals(wideFace, primary))
+            var wideQuery = boldStyle ? new FontQuery(wideFamily, FontWeight.Bold) : new FontQuery(wideFamily);
+            if (fonts.Match(wideQuery) is { } wideFace && !ReferenceEquals(wideFace, primary))
             {
                 wide = wideFace;
-                if (fonts.Match(new FontQuery(wideFamily, FontWeight.Bold)) is { } wideBoldFace && !ReferenceEquals(wideBoldFace, wideFace)) wideBold = wideBoldFace;
+                if (!boldStyle && fonts.Match(new FontQuery(wideFamily, FontWeight.Bold)) is { } wideBoldFace && !ReferenceEquals(wideBoldFace, wideFace)) wideBold = wideBoldFace;
             }
         }
 

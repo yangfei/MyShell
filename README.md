@@ -14,16 +14,18 @@ capabilities of **Xshell** and **Xftp** together in a single program, for person
 It is written in C# on **.NET 11**, and its UI is built with
 [AwAUI](https://www.nuget.org/packages/AwAUI.Desktop.App) — a pure C#, self-drawn UI framework with Direct3D 11 acceleration.
 
-The interface and keyboard habits follow the Chinese editions of Xshell / Xftp: a session manager with a folder tree,
-tabs, dialogs, the shortcut table, importing existing Xshell / Xftp sessions, and the modern terminal essentials
-(search, compose bar, quick commands, logging, color schemes and highlighting).
+The interface and keyboard habits follow the Chinese editions of Xshell 8 / Xftp: seven top-level menus
+(File, Edit, View, Tools, Tabs, Window, Help), grouped toolbar buttons with drop-downs, a full-width session bar,
+a hint bar, a top find bar, numbered tabs with a blue active tab, and a status bar with terminal size and CAP / NUM —
+plus the session manager with a folder tree, dialogs, the shortcut table, importing existing Xshell / Xftp sessions,
+and the modern terminal essentials (compose bar, quick commands, logging, color schemes and highlighting).
 
 > **Status: development (pre-release).** Features are still being completed and polished. Some protocols and details have
 > only been verified by unit tests, a local mock server or the UI probe — see [Known limitations](#known-limitations).
 
 ## Interface
 
-![MyShell main window: session manager on the left, an SSH terminal on the right with error / warn highlighted](docs/screenshots/terminal.png)
+![MyShell main window in Xshell 8 style: menu bar, toolbar, session bar, hint bar, find bar, tab bar and status bar, with error / warn highlighted in the SSH terminal](docs/screenshots/terminal.png)
 
 | Four-pane layout | File transfer (Xftp-style, two panes) |
 | --- | --- |
@@ -60,8 +62,16 @@ The UI language is **Simplified Chinese** (matching the Xshell / Xftp Chinese ed
   serial port (port, baud rate, data bits, parity, stop bits, flow control).
 - **Terminal emulation**: [XtermSharp.Net](https://github.com/sokol-44/XtermSharp.Net) (MIT) sources with additions — CJK wide characters,
   true color, scrollback, reflow on resize; rendered with AwAUI (Direct3D 11); selection copy, right/middle-click paste,
-  bracketed paste, search bar, compose bar.
-- **Appearance and efficiency**: color scheme manager, highlight sets, key map, options dialog, 12 quick commands (`Ctrl+F1`–`Ctrl+F12`),
+  bracketed paste, an always-visible top "Find in terminal" bar (`Ctrl+Shift+F` to focus; case / whole-word / regex, previous / next, match count), compose bar.
+- **Xshell 8-style layout**: seven top-level menus (File, Edit, View, Tools, Tabs, Window, Help), a grouped toolbar with drop-downs
+  (new / open session, disconnect / reconnect, session properties, find, encoding, font, color schemes, highlight sets, full screen,
+  key map, compose bar, logging, quick commands, scripts, new terminal / file transfer, layout direction), a full-width session bar
+  (type `user@host:port` and press Enter, or use its drop-down of sessions), a hint bar, numbered tabs with status dots and close buttons
+  (plus new-tab, scroll buttons and an all-tabs drop-down), and a status bar showing terminal size, cursor position, session count and CAP / NUM.
+  Like Xshell 8, the left session manager starts collapsed — open it from the toolbar, `Alt+O`, or View → Session Manager.
+- **Appearance and efficiency**: color scheme manager, highlight sets, key map, options dialog, 12 quick commands
+  (`Ctrl+F1`–`Ctrl+F12`; the quick command bar is hidden by default — enable it from View → Quick Command Bar),
+  toolbar pickers for encoding, font (family, style, size) and layout (right, bottom, top, left);
   multi-pane layouts (single / two columns / two rows / 2×2 / full-screen multi-pane), compact layout, full screen, always on top, tab manager.
 - **Logging**: manual start / stop, per-session auto start, timestamps, control sequences, open log file or folder.
 - **ZMODEM**: receive / send from the menu; received files go to `Documents\MyShell\Downloads`.
@@ -192,6 +202,8 @@ Security issues: please report them privately as described in [SECURITY.md](SECU
   a forgotten master password means the encrypted credentials are lost; three wrong attempts at startup exit the program.
 - **Not implemented yet**: a few menu items / shortcuts (return to local prompt, transparency, focus compose pane, help topics, about) only show a notice;
   Kerberos, PKCS#11 hardware keys, X11 forwarding and SSH1 are out of scope.
+- **Character encoding**: the toolbar encoding picker stores the choice in the current session / global settings, but terminal decoding is still UTF-8 only,
+  so picking GBK or another encoding does not change decoding yet.
 
 ## License
 

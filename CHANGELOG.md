@@ -5,6 +5,28 @@ All notable changes to MyShell are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-23
+
+The main window is redrawn to match the Xshell 8 interface, while keeping every existing feature.
+
+### Changed
+
+- **Xshell 8-style main window**: seven top-level menus (File, Edit, View, Tools, Tabs, Window, Help), a grouped toolbar with split
+  drop-down buttons (new / open session, disconnect / reconnect, session properties, find, encoding, font, color schemes, highlight sets,
+  full screen, key map, compose bar, logging, quick commands, scripts, new terminal / file transfer, layout direction), a full-width
+  session bar with a session drop-down, the hint bar, an always-visible top find bar (`↑` / `↓` / `Aa` / `全字` / `.*`, match count),
+  numbered tabs with a blue active tab, `+`, scroll buttons and an all-tabs drop-down, and a status bar with terminal size
+  (`columns x rows`), cursor position, session count and `CAP` / `NUM` indicators.
+- The session manager (and tunnel pane) starts collapsed like Xshell 8: open it from the toolbar buttons, `Alt+O` / `Alt+M` or View → Session Manager.
+- The quick command bar is hidden by default; enable it from View → Quick Command Bar (`Ctrl+F1`–`Ctrl+F12` still work).
+- The find bar moved from the terminal's top-right overlay to a fixed bar under the hint bar; `Esc` clears the matches and returns focus to the terminal.
+- The toolbar's new-terminal split button exposes New File Transfer (also `Ctrl+Alt+F`).
+- New Tabs menu: new tab, new tab group (right / bottom / top / left), duplicate session, close / close others / close to the right / close all,
+  show numbers, show status icon.
+- The font picker changes font family, style (Normal / Bold) and size for the current session (bold style is now rendered);
+  the encoding picker updates the session's encoding setting; the layout picker splits in the four directions.
+- Toolbar icons are original line icons (Lucide-based, ISC) plus two project-drawn colored icons — similar in spirit to Xshell's, not copies.
+
 ## [0.2.0] - 2026-12-23
 
 A large step from the first open-source drop: the remaining Xshell / Xftp feature set, Remote Desktop embedded in tabs, and a proper project identity.
@@ -48,6 +70,7 @@ Initial open-source release.
 - SSH terminal with password / private key / keyboard-interactive authentication, host key verification.
 - Session manager with folder tree, Xshell / Xftp session import, 47 Xshell shortcuts, copy and paste, reconnect.
 
-[Unreleased]: https://github.com/yangfei/MyShell/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/yangfei/MyShell/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/yangfei/MyShell/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/yangfei/MyShell/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/yangfei/MyShell/releases/tag/v0.1.0

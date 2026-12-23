@@ -784,6 +784,11 @@ public sealed class UiProbe
             _workspace.ActiveTab == tab && _root.FocusManager.FocusedElement is DrawingSurfaceElement,
             Describe(_root.FocusManager.FocusedElement));
 
+        // 左侧会话管理器默认收起（Xshell 8 默认没有左侧面板）：从「打开会话」命令把它打开，再验证简洁布局会把它收起来
+        Check("默认不显示左侧会话管理器", !_workspace.SessionPanelOpen.Value && Find(e => e.HasClass("sh-session-panel")) is null, "左侧面板收起");
+        _workspace.RunCommand(ShellCommands.FocusSessionManager);
+        if (!await Until(() => Find(e => e.HasClass("sh-session-panel")) is not null, 3000, "等会话管理器打开")) return;
+
         _workspace.RunCommand(ShellCommands.SimpleLayout);
         await Task.Delay(200);
         await Ui();
@@ -898,6 +903,88 @@ public sealed class UiProbe
             Press("esc");
             await Until(() => Find(e => e.Role == Role.Menu && e.IsVisible && e.TextContent.Contains("标签管理器")) is null, 3000, "等「窗口」菜单收起");
         }
+
+        // 7c. Xshell 8 风格的主窗口：会话栏、提示条、顶部查找栏、标签编号、状态栏和工具栏下拉
+        Check("Xshell 8 的栏都在：会话栏、提示条、查找栏、带编号的标签、状态栏",
+            Find(e => e.HasClass("sh-addressbar")) is not null
+            && Find(e => e.HasClass("sh-hintbar") && e.TextContent.Contains("要添加当前会话")) is not null
+            && Find(e => e.HasClass("sh-findbar")) is not null
+            && Find(e => e.HasClass("sh-tab-number") && e.TextContent.Trim() == "1") is not null
+            && Find(e => e.HasClass("sh-statusbar")) is not null,
+            "会话栏 / 提示条 / 查找栏 / 标签编号 / 状态栏");
+        Check("状态栏显示终端尺寸（列x行）、光标位置、会话数和 CAP / NUM",
+            Find(e => e.HasClass("sh-statusbar") && e.TextContent.Contains("x") && e.TextContent.Contains(", ")
+                && e.TextContent.Contains("会话") && e.TextContent.Contains("CAP") && e.TextContent.Contains("NUM")) is not null,
+            Find(e => e.HasClass("sh-statusbar"))?.TextContent.Trim() ?? "没找到状态栏");
+
+        async Task ClickAndWait(Element? element, string what)
+        {
+            if (element is null) { Add(what, false, "没找到按钮"); return; }
+            var box = element.BoundingRect;
+            await Ui();
+            Pointer(RawPointerEventType.Down, PointerButtons.Left, box.Left + box.Width / 2, box.Top + box.Height / 2);
+            Pointer(RawPointerEventType.Up, PointerButtons.Left, box.Left + box.Width / 2, box.Top + box.Height / 2);
+            await Task.Delay(150);
+            await Ui();
+        }
+        Element? ToolbarArrow(string tip) => FindAll(e => e.HasClass("sh-toolarrow") && e.GetAttribute("title") == tip).FirstOrDefault();
+
+        await ClickAndWait(ToolbarArrow("新建会话"), "点工具栏「新建」的下拉箭头");
+        if (!await Until(() => Find(e => e.HasClass("sh-dropdown") && e.TextContent.Contains("当前会话")) is not null, 3000, "等「新建」下拉打开")) return;
+        Check("「新建」下拉与 Xshell 8 相同：当前会话 / 默认会话 / 会话列表 / 新建会话",
+            Find(e => e.HasClass("sh-dropdown") && e.TextContent.Contains("当前会话") && e.TextContent.Contains("默认会话")
+                && e.TextContent.Contains("会话列表") && e.TextContent.Contains("新建会话")) is not null,
+            "新建下拉");
+        Shot("06e-toolbar-new-menu");
+        Press("esc");
+        if (!await Until(() => Find(e => e.HasClass("sh-dropdown")) is null, 3000, "等「新建」下拉收起")) return;
+
+        await ClickAndWait(ToolbarArrow("打开会话"), "点工具栏「打开」的下拉箭头");
+        if (!await Until(() => Find(e => e.HasClass("sh-dropdown") && e.TextContent.Contains("打开(O)...")) is not null, 3000, "等「打开」下拉打开")) return;
+        Check("「打开」下拉有「打开(O)...」「会话列表」「新建会话」",
+            Find(e => e.HasClass("sh-dropdown") && e.TextContent.Contains("打开(O)...") && e.TextContent.Contains("会话列表") && e.TextContent.Contains("新建会话")) is not null,
+            "打开下拉");
+        Press("esc");
+        await Until(() => Find(e => e.HasClass("sh-dropdown")) is null, 3000, "等「打开」下拉收起");
+
+        await ClickAndWait(ToolbarArrow("编码"), "点工具栏「编码」下拉");
+        if (!await Until(() => Find(e => e.HasClass("sh-dropdown") && e.TextContent.Contains("Unicode (UTF-8)")) is not null, 3000, "等「编码」下拉打开")) return;
+        Check("编码下拉有「默认语言(D)」「Unicode (UTF-8)」「其他(M)」",
+            Find(e => e.HasClass("sh-dropdown") && e.TextContent.Contains("默认语言") && e.TextContent.Contains("Unicode (UTF-8)") && e.TextContent.Contains("其他(M)")) is not null,
+            "编码下拉");
+        var otherRow = Find(e => e.HasClass("sh-dropdown-row") && e.TextContent.Contains("其他(M)"));
+        await ClickAndWait(otherRow, "点编码的「其他(M)」");
+        Check("编码的「其他」子菜单列出常用编码（GBK 等）",
+            Find(e => e.HasClass("sh-submenu") && e.TextContent.Contains("简体中文 (GBK)")) is not null, "其他子菜单");
+        Press("esc");
+        await Until(() => Find(e => e.HasClass("sh-dropdown")) is null, 3000, "等「编码」下拉收起");
+
+        await ClickAndWait(ToolbarArrow("字体"), "点工具栏「字体」下拉");
+        if (!await Until(() => Find(e => e.HasClass("sh-fontpopup")) is not null, 3000, "等字体面板打开")) return;
+        var fontBox = Find(e => e.HasClass("sh-fontpopup"));
+        Check("字体面板有字体、样式、字号三个下拉", fontBox is not null && FindAll(e => e.HasClass("aw-combobox")).Count >= 3, fontBox is null ? "没有字体面板" : "三个下拉");
+        Shot("06f-toolbar-font");
+        Press("esc");
+        await Until(() => Find(e => e.HasClass("sh-fontpopup")) is null, 3000, "等字体面板收起");
+
+        await ClickAndWait(ToolbarArrow("布局"), "点工具栏「布局」下拉");
+        if (!await Until(() => Find(e => e.HasClass("sh-dropdown") && e.TextContent.Contains("右(R)")) is not null, 3000, "等布局下拉打开")) return;
+        Check("布局下拉有「右(R)」「底部(B)」「顶(T)」「左(L)」",
+            Find(e => e.HasClass("sh-dropdown") && e.TextContent.Contains("右(R)") && e.TextContent.Contains("底部(B)")
+                && e.TextContent.Contains("顶(T)") && e.TextContent.Contains("左(L)")) is not null,
+            "布局下拉");
+        Press("esc");
+        await Until(() => Find(e => e.HasClass("sh-dropdown")) is null, 3000, "等布局下拉收起");
+
+        var addressDrop = Find(e => e.HasClass("sh-address-drop"));
+        await ClickAndWait(addressDrop, "点会话栏右侧的下拉箭头");
+        if (!await Until(() => Find(e => e.HasClass("sh-dropdown") && e.TextContent.Contains("会话列表")) is not null, 3000, "等会话栏下拉打开")) return;
+        Check("会话栏输入框有「主机,IP地址或会话名称」提示和会话下拉",
+            Find(e => e.HasClass("sh-address-input")) is not null
+            && Find(e => e.HasClass("sh-dropdown") && e.TextContent.Contains("会话列表") && e.TextContent.Contains("新建会话")) is not null,
+            "会话栏下拉");
+        Press("esc");
+        await Until(() => Find(e => e.HasClass("sh-dropdown")) is null, 3000, "等会话栏下拉收起");
 
         // 8. 拖会话管理器的分隔条
         var resizer = Find(e => e.HasClass("sh-panel-resizer"));
@@ -1115,13 +1202,13 @@ public sealed class UiProbe
         }
         Add("粘贴后回车，远端执行了粘贴的命令", true, "echo 粘贴-成功：命令行一次，远端输出一次");
 
-        // 12b. 查找栏：Ctrl+Shift+F 打开，输入要找的文字，回车在匹配之间跳，Esc 关闭并清掉高亮
+        // 12b. 顶部查找栏：常驻显示「在终端中查找」；Ctrl+Shift+F 把焦点放进输入框，输入要找的文字，回车在匹配之间跳，Esc 清掉高亮并回到终端
         Press("ctrl+shift+f");
-        if (!await Until(() => Find(e => e.HasClass("sh-findbar")) is not null, 3000, "等查找栏打开")) return;
+        if (!await Until(() => _root.FocusManager.FocusedElement is InputElement, 3000, "等焦点进查找输入框")) return;
         await Ui();
-        var findBar = Find(e => e.HasClass("sh-findbar"))!;
+        var findBar = Find(e => e.HasClass("sh-findbar"));
         var findFocus = _root.FocusManager.FocusedElement;
-        Add("快捷键 Ctrl+Shift+F 打开查找栏，焦点在输入框里", findFocus is not null && Find(findBar, e => e == findFocus) is not null, Describe(findFocus));
+        Add("快捷键 Ctrl+Shift+F 把焦点放进顶部查找栏的输入框", findBar is not null && findFocus is not null && Find(findBar, e => e == findFocus) is not null, Describe(findFocus));
         Type("回显");
         await Task.Delay(200);
         await Ui();
@@ -1136,11 +1223,10 @@ public sealed class UiProbe
         await Ui();
         Check("到最后一个之后再回车绕回第一个", session.SearchState == (1, 2), $"{session.SearchState.Current} / {session.SearchState.Total}");
         Press("esc");
-        if (!await Until(() => Find(e => e.HasClass("sh-findbar")) is null, 3000, "等查找栏关闭")) return;
         await Task.Delay(150);
         await Ui();
-        Check("Esc 关闭查找栏并清掉高亮", session.SearchState == (0, 0), $"{session.SearchState.Current} / {session.SearchState.Total}");
-        Check("关闭查找栏后焦点回到终端", _root.FocusManager.FocusedElement is DrawingSurfaceElement, Describe(_root.FocusManager.FocusedElement));
+        Check("Esc 清掉查找高亮（顶部查找栏保留）", session.SearchState == (0, 0), $"{session.SearchState.Current} / {session.SearchState.Total}");
+        Check("清掉查找后焦点回到终端", _root.FocusManager.FocusedElement is DrawingSurfaceElement, Describe(_root.FocusManager.FocusedElement));
 
         // 12b2. 撰写栏：Alt+I 打开并把焦点放进输入框；输入文字点发送，远端回显，输入框清空；关闭后焦点回终端
         Press("alt+i");
@@ -1208,6 +1294,8 @@ public sealed class UiProbe
         var quickSlots = MyShell.Core.Config.QuickCommandStore.Normalize(_workspace.QuickCommands.Value);
         quickSlots[0] = new MyShell.Core.Config.QuickCommand { Name = "探针命令", Text = "echo 快速命令-成功", SendEnter = true, Enabled = true };
         _workspace.SaveQuickCommands(quickSlots);
+        // 快速命令栏和 Xshell 8 一样默认不显示（查看 → 快速命令栏），这里把它打开再验证按钮
+        _workspace.QuickCommandBarVisible.Value = true;
         if (!await Until(() => Find(e => e.HasClass("sh-quick-button") && e.TextContent.Contains("探针命令")) is not null, 3000, "等快速命令栏刷新")) return;
         await Task.Delay(150);
         await Ui();

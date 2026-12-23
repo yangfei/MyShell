@@ -30,8 +30,8 @@ public sealed record MenuSeparator : MenuNode
 }
 
 /// <summary>
-/// 菜单栏：按 Xshell 8 的分类、分组与分隔线排。条目的文字沿用 Xshell 中文版（括号里是助记字母），
-/// 右侧显示这个操作的默认快捷键；还没有做的功能不列进来。
+/// 菜单栏：按 Xshell 8 的七个顶级菜单（文件、编辑、查看、工具、选项卡、窗口、帮助）分组与分隔线排。
+/// 条目的文字沿用 Xshell 中文版（括号里是助记字母），右侧显示这个操作的默认快捷键；还没有做的功能不列进来。
 /// </summary>
 public sealed partial class MenuBar : Component
 {
@@ -57,7 +57,7 @@ public sealed partial class MenuBar : Component
         return row;
     }
 
-    /// <summary>整棵菜单树（界面构建与单元测试共用）：六个顶级菜单，按 Xshell 的风格分组并带分隔线。</summary>
+    /// <summary>整棵菜单树（界面构建与单元测试共用）：七个顶级菜单，按 Xshell 的风格分组并带分隔线。</summary>
     public static IReadOnlyList<MenuGroup> CreateMenuTree(WorkspaceStore workspace)
     {
         var quickItems = new List<MenuNode>();
@@ -135,6 +135,7 @@ public sealed partial class MenuBar : Component
                 new MenuCheck("菜单栏(M)", workspace.MenuBarVisible.Value, value => workspace.MenuBarVisible.Value = value),
                 new MenuCheck("标准按钮(S)", workspace.ToolBarVisible.Value, value => workspace.ToolBarVisible.Value = value),
                 new MenuCheck("地址栏(A)", workspace.AddressBarVisible.Value, value => workspace.AddressBarVisible.Value = value),
+                new MenuCheck("提示栏(H)", workspace.HintBarVisible.Value, value => workspace.HintBarVisible.Value = value),
                 new MenuCheck("会话选项卡栏(B)", workspace.TabBarVisible.Value, value => workspace.TabBarVisible.Value = value),
             }),
             MenuSeparator.Instance,
@@ -198,6 +199,34 @@ public sealed partial class MenuBar : Component
             new MenuAction("选项(O)...", ShellCommands.OpenOptions),
         });
 
+        // Xshell 8 的「选项卡(B)」菜单：标签页的新建、分组方向、关闭和显示开关
+        var tabMenu = new MenuGroup("选项卡(B)", new MenuNode[]
+        {
+            new MenuAction("新选项卡(N)", ShellCommands.NewSession),
+            new MenuGroup("新选项卡组(G)", new MenuNode[]
+            {
+                new MenuCustom("右(R)", () => workspace.SplitLayout(0)),
+                new MenuCustom("底部(B)", () => workspace.SplitLayout(1)),
+                new MenuCustom("顶(T)", () => workspace.SplitLayout(2)),
+                new MenuCustom("左(L)", () => workspace.SplitLayout(3)),
+            }),
+            MenuSeparator.Instance,
+            new MenuAction("复制会话(D)", ShellCommands.DuplicateSession),
+            new MenuAction("关闭(C)", ShellCommands.CloseTab),
+            new MenuCustom("关闭其他选项卡(O)", () =>
+            {
+                if (workspace.ActiveTab is { } active) workspace.CloseOtherTabs(active.Id);
+            }),
+            new MenuCustom("关闭右侧标签页(R)", () =>
+            {
+                if (workspace.ActiveTab is { } active) workspace.CloseTabsToRight(active.Id);
+            }),
+            new MenuCustom("关闭所有选项卡(B)", () => workspace.CloseAllTabs()),
+            MenuSeparator.Instance,
+            new MenuCheck("显示编号(U)", workspace.ShowTabNumbers.Value, value => workspace.ShowTabNumbers.Value = value),
+            new MenuCheck("显示状态图标(I)", workspace.ShowTabStatusIcon.Value, value => workspace.ShowTabStatusIcon.Value = value),
+        });
+
         var windowMenu = new MenuGroup("窗口(W)", new MenuNode[]
         {
             new MenuAction("新建窗口(N)", ShellCommands.NewWindow),
@@ -222,7 +251,7 @@ public sealed partial class MenuBar : Component
             new MenuAction("关于 MyShell(A)...", ShellCommands.About),
         });
 
-        return [file, edit, view, tools, windowMenu, help];
+        return [file, edit, view, tools, tabMenu, windowMenu, help];
     }
 
     static void Fill(NodeList target, IReadOnlyList<MenuNode> nodes, WorkspaceStore workspace)

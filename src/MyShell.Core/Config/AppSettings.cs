@@ -17,7 +17,7 @@ public sealed class AppSettings
     public string ColorScheme { get; set; } = "Xterm";
 
     /// <summary>启动时显示左侧的会话面板。</summary>
-    public bool ShowSessionPanel { get; set; } = true;
+    public bool ShowSessionPanel { get; set; } = false;
 
     /// <summary>选中文字就自动复制（Xshell 的默认行为）。</summary>
     public bool CopyOnSelect { get; set; } = true;
@@ -93,7 +93,7 @@ public sealed record WindowLayout
     public int? Left { get; init; }
     public int? Top { get; init; }
 
-    public bool SessionPanelOpen { get; init; } = true;
+    public bool SessionPanelOpen { get; init; } = false;
     public double SessionPanelWidth { get; init; } = 260;
     public bool MenuBarVisible { get; init; } = true;
 

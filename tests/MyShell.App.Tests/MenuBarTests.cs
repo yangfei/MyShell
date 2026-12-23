@@ -28,9 +28,17 @@ public sealed class MenuBarTests
             var workspace = CreateWorkspace(out root);
             var tree = MenuBar.CreateMenuTree(workspace);
 
-            string[] headers = ["文件(F)", "编辑(E)", "查看(V)", "工具(T)", "窗口(W)", "帮助(H)"];
+            string[] headers = ["文件(F)", "编辑(E)", "查看(V)", "工具(T)", "选项卡(B)", "窗口(W)", "帮助(H)"];
             Assert.Equal(headers, tree.Select(menu => menu.Header));
             Assert.All(tree, menu => Assert.Contains(menu.Items, node => node is MenuSeparator));
+
+            // Xshell 8 的「选项卡」菜单：标签的新建、关闭、显示编号和状态图标
+            var tabMenu = tree[4];
+            var tabNodes = Flatten(tabMenu.Items).ToList();
+            Assert.Contains(tabNodes, node => node is MenuAction action && action.CommandId == ShellCommands.DuplicateSession);
+            Assert.Contains(tabNodes, node => node is MenuCheck check && check.Header.Contains("显示编号"));
+            Assert.Contains(tabNodes, node => node is MenuCheck check && check.Header.Contains("显示状态图标"));
+            Assert.Contains(tabNodes, node => node is MenuGroup group && group.Header.Contains("新选项卡组"));
 
             var topFile = tree[0];
             var fileNodes = Flatten(topFile.Items).ToList();

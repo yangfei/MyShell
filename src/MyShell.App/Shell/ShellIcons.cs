@@ -232,6 +232,55 @@ public static class ShellIcons
         <circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>
         """);
 
+    // ----- 工具栏（Xshell 8 的标准按钮）
+    public static readonly SvgDocument WindowPlus = Parse("""
+        <rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18"/><path d="M9 16h6"/><path d="M12 13v6"/>
+        """);
+
+    public static readonly SvgDocument WindowGear = Parse("""
+        <rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18"/><circle cx="12" cy="14" r="2.6"/><path d="M12 9.6V11M12 17v1.4M8.6 14H10M14 14h1.4"/>
+        """);
+
+    public static readonly SvgDocument Globe = Parse("""
+        <circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14.5 14.5 0 0 0 0 18 14.5 14.5 0 0 0 0-18"/>
+        """);
+
+    public static readonly SvgDocument LayoutGrid = Parse("""
+        <rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 12h18"/><path d="M12 3v18"/>
+        """);
+
+    public static readonly SvgDocument Frame = Parse("""
+        <rect x="4" y="6" width="16" height="12" rx="1"/><path d="M4 10V6h4"/><path d="M20 14v4h-4"/>
+        """);
+
+    public static readonly SvgDocument TextCursor = Parse("""
+        <path d="M10 4h4"/><path d="M12 4v16"/><path d="M9 20h6"/>
+        """);
+
+    public static readonly SvgDocument DocumentArrow = Parse("""
+        <path d="M15 2H6a2 0 0 0-2 2v16a2 0 0 0 2 2h12a2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M8 13h8"/><path d="m13 10 3 3-3 3"/>
+        """);
+
+    public static readonly SvgDocument RunScriptDoc = Parse("""
+        <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="m10 11 5 3-5 3Z" fill="#2ea44f" stroke="#2ea44f"/>
+        """);
+
+    // 彩色图标（不用 currentColor，保持 Xshell 工具栏上的那点红和绿）
+    static SvgDocument ParseColored(string body) =>
+        SvgDocument.Parse("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\">" + body + "</svg>");
+
+    // 这两个彩色图标是 MyShell 自己画的（配色方案：红橙圆环；高亮集：绿色标签加白色星芒），只借了 Xshell 工具栏上红、绿两个色点，形状不同
+    public static readonly SvgDocument ColorSwirl = ParseColored("""
+        <circle cx="12" cy="12" r="8.4" fill="none" stroke="#e64a35" stroke-width="2.2"/>
+        <path d="M12 3.6a8.4 8.4 0 0 1 8.4 8.4" fill="none" stroke="#f5a623" stroke-width="2.6" stroke-linecap="round"/>
+        <circle cx="12" cy="12" r="3.1" fill="#e64a35"/>
+        """);
+
+    public static readonly SvgDocument HighlightTag = ParseColored("""
+        <path d="M5 3.5h14a2 2 0 0 1 2 2v7.2l-7.3 7.3H7a2 2 0 0 1-2-2Z" fill="#86be3e"/>
+        <path d="M12 7.2v6.2M8.9 10.3h6.2" fill="none" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round"/>
+        """);
+
     /// <summary>会话条目在会话管理器里和标签上用的图标：按协议取彩色的那一套（见 <see cref="ProtocolIcons"/>）。</summary>
     public static SvgDocument ForSession(SessionEntry entry) => ProtocolIcons.For(entry.Protocol);
 }

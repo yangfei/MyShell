@@ -25,6 +25,24 @@ public sealed record ContextMenuItem(string Header, Action? Action = null, strin
 /// <summary>一个正要显示的右键菜单：菜单项，以及位置（窗口客户区坐标，逻辑像素）。</summary>
 public sealed record ContextMenuModel(IReadOnlyList<ContextMenuItem> Items, double X, double Y);
 
+/// <summary>工具栏下拉菜单里的一项。<see cref="Children"/> 不为空时是个带子菜单的条目（右侧有三角）。</summary>
+public sealed record DropdownItem(string Header, Action? Action = null, string? Gesture = null, bool? IsChecked = null, IReadOnlyList<DropdownItem>? Children = null)
+{
+    public static readonly DropdownItem Separator = new("");
+
+    public bool IsSeparator => Action is null && Header.Length == 0 && Children is null;
+}
+
+/// <summary>工具栏下拉弹出的内容：菜单（Xshell 的按钮下拉）或字体面板（字体、样式、字号三个下拉）。</summary>
+public enum ToolPopupKind
+{
+    Menu,
+    Font,
+}
+
+/// <summary>工具栏弹出的下拉菜单或面板以及它的位置（窗口客户区坐标，逻辑像素）。</summary>
+public sealed record ToolPopupModel(ToolPopupKind Kind, double X, double Y, IReadOnlyList<DropdownItem>? Items = null);
+
 /// <summary>
 /// 程序的工作区：会话库、打开的标签、各个栏的开关、当前的提示。
 /// 所有操作都从这里走（菜单、快捷键、按钮调用的是同一个方法）；连接在后台线程上把状态写回来。
@@ -123,8 +141,17 @@ public sealed class WorkspaceStore
     public State<bool> AddressBarVisible { get; } = new(true);
     public State<bool> TabBarVisible { get; } = new(true);
     public State<bool> StatusBarVisible { get; } = new(true);
-    public State<bool> SessionPanelOpen { get; } = new(true);
+    public State<bool> SessionPanelOpen { get; } = new(false);
     public State<double> SessionPanelWidth { get; } = new(260);
+
+    /// <summary>地址栏下面的提示栏（「要添加当前会话，点击左侧的箭头按钮。」）是否显示。</summary>
+    public State<bool> HintBarVisible { get; } = new(true);
+
+    /// <summary>标签上显示编号（1、2、3……）。</summary>
+    public State<bool> ShowTabNumbers { get; } = new(true);
+
+    /// <summary>标签上显示连接状态图标（圆点）。</summary>
+    public State<bool> ShowTabStatusIcon { get; } = new(true);
 
     /// <summary>隧道窗格（列出所有标签上的端口转发）是否显示。</summary>
     public State<bool> TunnelPaneOpen { get; } = new(false);
@@ -136,6 +163,9 @@ public sealed class WorkspaceStore
 
     /// <summary>内容区的分屏布局方式（单窗格、两栏、两行、四宫格）。</summary>
     public State<LayoutMode> PaneLayout { get; } = new(LayoutMode.Single);
+
+    /// <summary>分屏时当前标签所在的窗格放到后面（「顶」「左」新选项卡组）。</summary>
+    public State<bool> PaneOrderReversed { get; } = new(false);
 
     /// <summary>多窗格全屏：只显示当前窗格（Shift+Alt+Enter 切换）。</summary>
     public State<bool> MultipaneFullScreen { get; } = new(false);
@@ -152,8 +182,8 @@ public sealed class WorkspaceStore
     /// <summary>文件标签的本地 / 远端目录书签（存在 文档\MyShell\bookmarks.json）。</summary>
     public State<IReadOnlyList<Bookmark>> Bookmarks { get; }
 
-    /// <summary>终端标签底部显示快速命令栏（查看菜单里的开关）。</summary>
-    public State<bool> QuickCommandBarVisible { get; } = new(true);
+    /// <summary>终端标签底部显示快速命令栏（查看菜单里的开关；与 Xshell 8 一样默认不显示，按 Ctrl+F1..F12 或从查看菜单打开）。</summary>
+    public State<bool> QuickCommandBarVisible { get; } = new(false);
 
     /// <summary>快捷键表改过一次就加一：菜单右侧的快捷键文字跟着重建。</summary>
     public State<int> ShortcutsVersion { get; } = new(0);
@@ -179,12 +209,23 @@ public sealed class WorkspaceStore
     /// <summary>请求把焦点放进地址栏；每次加一。</summary>
     public State<int> AddressBarFocusRequest { get; } = new(0);
 
+    // 查找栏（顶部那条「在终端中查找」）
+    /// <summary>请求把焦点放进顶部查找栏；每次加一。</summary>
+    public State<int> FindFocusRequest { get; } = new(0);
+
+    // 键盘状态
+    /// <summary>大小写锁定或数字锁定变过一次就加一：状态栏据此刷新 CAP / NUM。</summary>
+    public State<int> KeyboardStateVersion { get; } = new(0);
+
     /// <summary>窗口底部的提示条；为空时不显示。</summary>
     public State<string?> Notice { get; } = new((string?)null);
     public State<bool> NoticeIsError { get; } = new(false);
 
     /// <summary>正要显示的右键菜单；为空时不显示。</summary>
     public State<ContextMenuModel?> ContextMenu { get; } = new((ContextMenuModel?)null);
+
+    /// <summary>工具栏下拉菜单或字体面板；为空时不显示。</summary>
+    public State<ToolPopupModel?> ToolPopup { get; } = new((ToolPopupModel?)null);
 
     /// <summary>执行了一个操作（菜单、快捷键、按钮共用）。</summary>
     public event Action<string, int>? CommandRun;
@@ -266,6 +307,72 @@ public sealed class WorkspaceStore
     {
         if (ZoomFontSize.Value is { } zoom) return zoom;
         return (tab?.Entry.Terminal ?? Settings.Terminal).ResolvedWith(Settings.Terminal).FontSize ?? DefaultFontSize;
+    }
+
+    /// <summary>一个会话该用的字体样式（粗体）：会话里指定了的用指定的，否则用全局的。</summary>
+    public bool BoldFor(SessionEntry entry) => entry.Terminal.Bold ?? Settings.Terminal.Bold ?? false;
+
+    /// <summary>一个会话该用的字符编码：会话里指定了的用指定的，否则用全局设置。</summary>
+    public string EffectiveEncoding(WorkspaceTab? tab)
+    {
+        string? encoding = tab?.Entry.Terminal.Encoding;
+        if (string.IsNullOrWhiteSpace(encoding)) encoding = Settings.Terminal.Encoding;
+        return string.IsNullOrWhiteSpace(encoding) ? "utf-8" : encoding!;
+    }
+
+    /// <summary>工具栏上的字符编码选择：改当前标签的会话；没有标签时改全局默认值。</summary>
+    public void SetEncoding(string? encoding)
+    {
+        string value = string.IsNullOrWhiteSpace(encoding) ? "utf-8" : encoding.Trim();
+        var tab = ActiveTab;
+        if (tab is not null && tab.Kind == TabKind.Terminal)
+        {
+            // 空表示跟随全局设置（「默认语言」）
+            tab.Entry.Terminal.Encoding = string.IsNullOrWhiteSpace(encoding) ? null : value;
+            if (!tab.Orphaned && FindSession(tab.Entry.Id) is not null) SaveSessionQuietly(tab.Entry);
+        }
+        else
+        {
+            Settings.Terminal.Encoding = value;
+            SaveSettings();
+        }
+        SettingsVersion.Value++;
+    }
+
+    /// <summary>工具栏上的字体选择：改当前标签的会话；没有标签时改全局默认值。<paramref name="family"/>、<paramref name="bold"/>、<paramref name="size"/> 只改传了的那一项。</summary>
+    public void SetTerminalFont(string? family = null, bool? bold = null, double? size = null)
+    {
+        var tab = ActiveTab;
+        if (tab is not null && tab.Kind == TabKind.Terminal)
+        {
+            var terminal = tab.Entry.Terminal;
+            if (family is not null) terminal.FontFamily = family;
+            if (bold is not null) terminal.Bold = bold.Value;
+            if (size is not null) terminal.FontSize = size.Value;
+            if (!tab.Orphaned && FindSession(tab.Entry.Id) is not null) SaveSessionQuietly(tab.Entry);
+        }
+        else
+        {
+            if (family is not null) Settings.Terminal.FontFamily = family;
+            if (bold is not null) Settings.Terminal.Bold = bold.Value;
+            if (size is not null) Settings.Terminal.FontSize = size.Value;
+            SaveSettings();
+        }
+        ZoomFontSize.Value = null;
+        SettingsVersion.Value++;
+    }
+
+    void SaveSessionQuietly(SessionEntry entry)
+    {
+        try
+        {
+            Sessions.Save(entry);
+            ReloadCatalog();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            ShowNotice("会话没有保存上：" + error.Message, isError: true);
+        }
     }
 
     /// <summary>会话属性对话框里选配色用的列表。</summary>
@@ -598,6 +705,9 @@ public sealed class WorkspaceStore
         int index = tabs.ToList().FindIndex(t => t.Id == tabId);
         if (index >= 0) CloseTabs(tabs.Skip(index + 1));
     }
+
+    /// <summary>关闭所有标签。</summary>
+    public void CloseAllTabs() => CloseTabs(Tabs.Value);
 
     /// <summary>关掉一批标签。当前标签被关了就切到它右边最近的一个，没有就左边。</summary>
     void CloseTabs(IEnumerable<WorkspaceTab> closing)
@@ -1098,7 +1208,7 @@ public sealed class WorkspaceStore
                 PasteText(session, session.SelectedText);
                 return true;
             case ShellCommands.Find:
-                if (tab is not null) tab.FindRequest.Value++;
+                FindFocusRequest.Value++;
                 return true;
             case ShellCommands.FocusComposeBar:
                 if (tab is not null) tab.ComposeRequest.Value++;
@@ -1157,10 +1267,12 @@ public sealed class WorkspaceStore
                 return true;
             case ShellCommands.ChangeLayout:
                 PaneLayout.Value = MultipaneLayout.Next(PaneLayout.Value);
+                PaneOrderReversed.Value = false;
                 MultipaneFullScreen.Value = false;
                 return true;
             case ShellCommands.ChooseLayoutUp:
                 PaneLayout.Value = MultipaneLayout.Previous(PaneLayout.Value);
+                PaneOrderReversed.Value = false;
                 MultipaneFullScreen.Value = false;
                 return true;
             case ShellCommands.MultipaneFullScreen:
@@ -1682,6 +1794,23 @@ public sealed class WorkspaceStore
     {
         if (items.Count == 0) return;
         ContextMenu.Value = new ContextMenuModel(items, x, y);
+    }
+
+    /// <summary>在工具栏按钮下面弹出下拉菜单或字体面板。</summary>
+    public void ShowToolPopup(ToolPopupKind kind, double x, double y, IReadOnlyList<DropdownItem>? items = null) =>
+        ToolPopup.Value = new ToolPopupModel(kind, x, y, items);
+
+    public void HideToolPopup() => ToolPopup.Value = null;
+
+    /// <summary>
+    /// Xshell 的「新选项卡组」方向：右、底部、顶、左。把内容区分成两栏（右/左）或两行（底部/顶），
+    /// 顶和左时当前标签所在的窗格放到后面。
+    /// </summary>
+    public void SplitLayout(int direction)
+    {
+        MultipaneFullScreen.Value = false;
+        PaneOrderReversed.Value = direction is 2 or 3;
+        PaneLayout.Value = direction is 0 or 3 ? LayoutMode.TwoColumns : LayoutMode.TwoRows;
     }
 
     // ------------------------------------------------------------ 对话框

@@ -164,7 +164,7 @@ public static class RdpOverlay
 {
     public static bool IsCovered(UIRoot root, WorkspaceStore workspace)
     {
-        if (workspace.Dialogs.Current.Peek() is not null || workspace.ContextMenu.Peek() is not null) return true;
+        if (workspace.Dialogs.Current.Peek() is not null || workspace.ContextMenu.Peek() is not null || workspace.ToolPopup.Peek() is not null) return true;
         IReadOnlyList<Element> layers = root.Overlay.Layers;
         for (int i = 0; i < layers.Count; i++)
             if (!ContainsTooltip(layers[i])) return true;

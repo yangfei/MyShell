@@ -98,13 +98,16 @@ public sealed class WorkspaceTab
     /// <summary>光标在视口里的行、列（都从 0 起）。</summary>
     public State<(int Row, int Column)> Cursor { get; } = new((0, 0));
 
+    /// <summary>终端网格的列数与行数（状态栏显示「列x行」）；还没排出来时都是 0。</summary>
+    public State<(int Columns, int Rows)> Size { get; } = new((0, 0));
+
     /// <summary>是否滚离了最底部。</summary>
     public State<bool> ScrolledBack { get; } = new(false);
 
     /// <summary>请求把键盘焦点放进这个标签的终端；每次加一。</summary>
     public State<int> FocusRequest { get; } = new(0);
 
-    /// <summary>请求在这个标签里打开查找栏（Ctrl+Shift+F）；每次加一。</summary>
+    /// <summary>请求在这个标签里打开查找栏（Ctrl+Shift+F）；每次加一。现在顶部查找栏统一负责查找，见 WorkspaceStore.FindFocusRequest。</summary>
     public State<int> FindRequest { get; } = new(0);
 
     /// <summary>请求打开这个标签的撰写栏并把焦点放进去（Alt+I）；每次加一。</summary>

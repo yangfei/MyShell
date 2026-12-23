@@ -48,6 +48,7 @@ public sealed partial class TerminalCanvas : Component
     string _appliedFamily = "";
     string? _appliedWideFamily;
     float _appliedFontSize, _appliedLineSpacing, _appliedScale;
+    bool _appliedBoldStyle;
 
     // 运行状态
     int _paintVersion;
@@ -104,6 +105,9 @@ public sealed partial class TerminalCanvas : Component
 
     /// <summary>光标颜色。配色方案的「光标颜色」。</summary>
     public Color CursorColor { get; set; } = Color.FromRgb(0xbb, 0xbb, 0xbb);
+
+    /// <summary>整块终端都用粗体字形（字体下拉里的样式 Normal / Bold）。</summary>
+    public bool BoldStyle { get; set; }
 
     /// <summary>加粗的默认色文字的颜色；为空时与普通文字一样。</summary>
     public Color? BoldColor { get; set; }
@@ -224,14 +228,15 @@ public sealed partial class TerminalCanvas : Component
     {
         float scale = float.IsNaN(ctx.Scale) || ctx.Scale <= 0 ? 1f : ctx.Scale;
         if (_renderer is null || Family != _appliedFamily || WideFamily != _appliedWideFamily || FontSize != _appliedFontSize ||
-            LineSpacing != _appliedLineSpacing || scale != _appliedScale)
+            LineSpacing != _appliedLineSpacing || scale != _appliedScale || BoldStyle != _appliedBoldStyle)
         {
             _appliedFamily = Family;
             _appliedWideFamily = WideFamily;
             _appliedFontSize = FontSize;
             _appliedLineSpacing = LineSpacing;
             _appliedScale = scale;
-            var metrics = TerminalMetrics.Create(ctx.TextEngine.Fonts, Family, FontSize, LineSpacing, scale, WideFamily);
+            _appliedBoldStyle = BoldStyle;
+            var metrics = TerminalMetrics.Create(ctx.TextEngine.Fonts, Family, FontSize, LineSpacing, scale, WideFamily, BoldStyle);
             if (_renderer is null) _renderer = new TerminalRenderer(metrics, ctx.TextEngine.Fonts, "zh-CN");
             else _renderer.RebuildMetrics(metrics);
             FitTerminal(ctx.ContentBox);

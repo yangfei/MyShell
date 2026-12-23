@@ -64,6 +64,12 @@ public sealed partial class MainWindow : Component
         window.Children.Add(new MenuBar());
         window.Children.Add(new ToolBar());
         window.Children.Add(new AddressBar());
+        // Xshell 8 的提示条和顶部查找栏（简洁布局模式下一起收起）
+        if (!workspace.SimpleLayout.Value)
+        {
+            if (workspace.HintBarVisible.Value) window.Children.Add(new HintBar());
+            window.Children.Add(new FindBar());
+        }
         window.Children.Add(new TabBar());
 
         var body = new Div { Class = "sh-body" };
@@ -103,6 +109,9 @@ public sealed partial class MainWindow : Component
                 },
             };
             IReadOnlyList<int?> allocation = MultipaneLayout.Allocate(layoutMode, tabs.Count, activeIndex);
+            // 「顶」「左」新选项卡组：当前标签所在的窗格放到后面，另一组在前面
+            if (workspace.PaneOrderReversed.Value && layoutMode is LayoutMode.TwoColumns or LayoutMode.TwoRows)
+                allocation = allocation.Reverse().ToList();
             for (int paneIndex = 0; paneIndex < allocation.Count; paneIndex++)
             {
                 int? tabIndex = allocation[paneIndex];
@@ -134,6 +143,7 @@ public sealed partial class MainWindow : Component
         shell.Children.Add(window);
         shell.Children.Add(new DialogLayer());
         shell.Children.Add(new ContextMenuLayer());
+        shell.Children.Add(new ToolPopupLayer());
         return Provide(workspace, shell);
     }
 
@@ -415,7 +425,18 @@ public sealed partial class MainWindow : Component
     {
         if (e.Type != "keydown") return;
         var workspace = Workspace;
+        // 状态栏右边的 CAP / NUM 跟着大小写锁定、数字锁定刷新
+        if (e.PhysicalKey is PhysicalKey.CapsLock or PhysicalKey.NumLock)
+            workspace.KeyboardStateVersion.Value++;
         if (workspace.Dialogs.Current.Peek() is not null || workspace.ContextMenu.Peek() is not null) return;
+        // 工具栏下拉开着的时候：Esc 收起，其他按键不触发主窗口快捷键
+        if (workspace.ToolPopup.Peek() is not null)
+        {
+            if (e.Key == "Escape") workspace.HideToolPopup();
+            e.PreventDefault();
+            e.StopPropagation();
+            return;
+        }
         if (workspace.Shortcuts.Handle(e))
         {
             e.PreventDefault();

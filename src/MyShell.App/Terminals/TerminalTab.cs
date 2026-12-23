@@ -49,22 +49,6 @@ public sealed partial class TerminalTab : Component
             return () => session.Changed -= Track;
         }, session);
 
-        // 查找栏：Ctrl+Shift+F（或菜单「编辑 → 查找」）请求打开并聚焦输入框
-        int findRequest = tab.FindRequest.Value;
-        UseEffect(() =>
-        {
-            if (findRequest <= 0) return null;
-            FindOpen = true;
-            FindFocusRequest = FindFocusRequest + 1;
-            return null;
-        }, findRequest);
-        int findFocus = FindFocusRequest;
-        UseEffect(() =>
-        {
-            if (findFocus > 0) Root?.RequestAfterLayout(() => _findInput.Current?.Focus(new FocusOptions { SelectText = true }));
-            return null;
-        }, findFocus);
-
         // 撰写栏：Alt+I 请求打开并把焦点放进输入框
         int composeRequest = tab.ComposeRequest.Value;
         UseEffect(() =>
@@ -92,6 +76,7 @@ public sealed partial class TerminalTab : Component
             Family = workspace.FontFamilyFor(entry),
             WideFamily = workspace.WideFontFamilyFor(entry),
             FontSize = (float)workspace.FontSizeFor(tab),
+            BoldStyle = workspace.BoldFor(entry),
             DefaultForeground = ColorOf(palette.Foreground, 0xbb),
             DefaultBackground = ColorOf(palette.Background, 0x00),
             CursorColor = palette.Cursor is { } cursor ? ColorOf(cursor, 0xbb) : ColorOf(palette.Foreground, 0xbb),
@@ -111,7 +96,6 @@ public sealed partial class TerminalTab : Component
             OnContextMenu = (x, y) => workspace.ShowContextMenu(x, y, Menu(workspace, tab)),
         });
 
-        if (BuildFindBar(session) is { } findBar) pane.Children.Add(findBar);
         var overlay = Overlay(workspace, tab, entry);
         if (overlay is not null)
         {
@@ -203,118 +187,9 @@ public sealed partial class TerminalTab : Component
         Tab.FocusRequest.Value++;
     }
 
-    // ------------------------------------------------------------ 查找栏
-
-    [State] private bool _findOpen;
-    [State] private bool _findCaseSensitive;
-    [State] private bool _findWholeWord;
-    [State] private bool _findRegex;
-    [State] private string _findSummary = "";
-    [State] private int _findFocusRequest;
-    readonly Ref<Element> _findInput = new();
-    string _findText = "";
-
-    /// <summary>查找栏：输入框、大小写/全字/正则开关、上一个/下一个、匹配数、关闭。</summary>
-    Node? BuildFindBar(TerminalSession session)
+    void OnSized(WorkspaceTab tab, ITerminalConnectionHost connection, int cols, int rows, int width, int height)
     {
-        if (!FindOpen) return null;
-        var bar = new Div
-        {
-            Class = "sh-findbar",
-            Key = "findbar",
-            OnKeyDown = e =>
-            {
-                if (e.Key != "Escape") return;
-                CloseFind(session);
-                e.PreventDefault();
-                e.StopPropagation();
-            },
-        };
-        bar.Children.Add(new TextBoxCtl
-        {
-            Ref = _findInput,
-            Class = "sh-findbar-input",
-            DefaultText = _findText,
-            Watermark = "查找…",
-            TextChanged = value => { _findText = value; RunFind(session); },
-            OnSubmit = _ => StepFind(session, 1),
-        });
-        bar.Children.Add(FindToggle("Aa", "区分大小写", FindCaseSensitive, () => { FindCaseSensitive = !FindCaseSensitive; RunFind(session); }));
-        bar.Children.Add(FindToggle("全字", "全字匹配", FindWholeWord, () => { FindWholeWord = !FindWholeWord; RunFind(session); }));
-        bar.Children.Add(FindToggle(".*", "正则表达式", FindRegex, () => { FindRegex = !FindRegex; RunFind(session); }));
-        bar.Children.Add(new ButtonCtl
-        {
-            Class = "sh-findbar-button",
-            AriaLabel = "上一个",
-            Children = [new Icon(ShellIcons.ChevronUp) { Size = "13px" }],
-            OnClick = _ => StepFind(session, -1),
-        });
-        bar.Children.Add(new ButtonCtl
-        {
-            Class = "sh-findbar-button",
-            AriaLabel = "下一个",
-            Children = [new Icon(ShellIcons.ChevronDown) { Size = "13px" }],
-            OnClick = _ => StepFind(session, 1),
-        });
-        bar.Children.Add(new Div { Class = "sh-findbar-summary", Children = { new Text(FindSummary) } });
-        bar.Children.Add(new ButtonCtl
-        {
-            Class = "sh-findbar-button",
-            AriaLabel = "关闭查找",
-            Children = [new Icon(ShellIcons.Close) { Size = "13px" }],
-            OnClick = _ => CloseFind(session),
-        });
-        return bar;
-    }
-
-    static Div FindToggle(string label, string aria, bool on, Action run)
-    {
-        var node = new Div
-        {
-            Class = Cx("sh-findbar-toggle", ("is-on", on)),
-            AriaLabel = aria,
-            Children = { new Text(label) },
-        };
-        node.OnClick = _ => run();
-        return node;
-    }
-
-    void RunFind(TerminalSession session)
-    {
-        if (_findText.Length == 0)
-        {
-            session.ClearSearch();
-            FindSummary = "";
-            return;
-        }
-        session.Search(_findText, FindCaseSensitive, FindWholeWord, FindRegex);
-        RefreshFindSummary(session);
-    }
-
-    void StepFind(TerminalSession session, int direction)
-    {
-        if (_findText.Length == 0) return;
-        session.SearchNext(direction);
-        RefreshFindSummary(session);
-    }
-
-    void RefreshFindSummary(TerminalSession session)
-    {
-        if (session.SearchError is not null) { FindSummary = "正则有误"; return; }
-        var (current, total) = session.SearchState;
-        FindSummary = total == 0 ? "没有匹配" : $"{current} / {total}";
-    }
-
-    void CloseFind(TerminalSession session)
-    {
-        FindOpen = false;
-        session.ClearSearch();
-        // 关掉查找栏以后焦点回到终端
-        Tab.FocusRequest.Value++;
-    }
-
-    static void OnSized(WorkspaceTab tab, ITerminalConnectionHost connection, int cols, int rows, int width, int height)
-    {
+        if (tab.Size.Peek() != (cols, rows)) tab.Size.Value = (cols, rows);
         if (connection.State == ConnectionState.Idle)
             _ = connection.ConnectAsync(cols, rows, width, height);
         else
