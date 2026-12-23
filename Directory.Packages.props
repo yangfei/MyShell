@@ -1,0 +1,32 @@
+<Project>
+
+  <!-- 中央包版本管理：所有 PackageReference 的版本只在这里写一次。 -->
+  <ItemGroup>
+    <!-- 界面框架（与 NebulaVR 同一技术，取最新稳定版）。AwAUI.Desktop.App 是桌面入口包：运行时、标准控件、主题、各平台后端 -->
+    <PackageVersion Include="AwAUI.Desktop.App" Version="0.3.8" />
+    <PackageVersion Include="AwAUI.Markup" Version="0.3.8" />
+    <!-- 源生成器（分析器包）：纯 C# 组件的属性传递胶水与 [State] / [Computed] 响应式成员 -->
+    <PackageVersion Include="AwAUI.Generators" Version="0.3.8" />
+    <PackageVersion Include="AwAUI.Controls.DataGrid" Version="0.3.8" />
+    <PackageVersion Include="AwAUI.Icons.Lucide" Version="0.3.8" />
+
+    <!-- 终端仿真引擎（引入源码）的基础依赖 -->
+    <PackageVersion Include="NStack.Core" Version="0.12.0" />
+
+    <!-- 协议与传输 -->
+    <PackageVersion Include="SSH.NET" Version="2026.0.1" />
+    <PackageVersion Include="FluentFTP" Version="55.1.0" />
+    <PackageVersion Include="System.IO.Ports" Version="11.0.1" />
+    <!-- 凭据保管：Windows 数据保护接口 -->
+    <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="11.0.1" />
+
+    <!-- 脚本 -->
+    <PackageVersion Include="Jint" Version="4.18.2" />
+
+    <!-- 测试（与终端引擎上游同一套版本） -->
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageVersion Include="xunit.v3.mtp-off" Version="3.2.2" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.2" />
+  </ItemGroup>
+
+</Project>

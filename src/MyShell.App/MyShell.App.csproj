@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- MyShell.App：界面层。基于 AwAUI（与 NebulaVR 同一技术）。 -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>MyShell</AssemblyName>
+    <RootNamespace>MyShell.App</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="AwAUI.Desktop.App" />
+    <!-- 标记编译器：编译 .awaui 标记（对话框、表单用） -->
+    <PackageReference Include="AwAUI.Markup" />
+    <!-- 源生成器：为纯 C# 组件生成属性传递（PropsEqual / AdoptProps）与 [State] 状态追踪 -->
+    <PackageReference Include="AwAUI.Generators" />
+    <ProjectReference Include="..\MyShell.Core\MyShell.Core.csproj" />
+    <ProjectReference Include="..\MyShell.Terminal\MyShell.Terminal.csproj" />
+  </ItemGroup>
+
+</Project>

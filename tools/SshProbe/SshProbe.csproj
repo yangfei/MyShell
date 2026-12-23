@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 最小探针：只拿底层库做一次「连接 → 开外壳 → 写 → 读」，用来区分问题出在库本身还是我们的用法。不进解决方案。 -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SSH.NET" />
+    <ProjectReference Include="..\..\src\MyShell.Core\MyShell.Core.csproj" />
+  </ItemGroup>
+
+</Project>

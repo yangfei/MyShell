@@ -1,0 +1,77 @@
+name: Bug report
+description: Report a bug or unexpected behavior in MyShell
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a problem.
+
+        **Do not include passwords, private keys, session files, real server hostnames or other sensitive data.** Redact logs and screenshots before posting.
+
+  - type: input
+    id: version
+    attributes:
+      label: MyShell version
+      description: Shown on the Release you downloaded, or the commit hash if built from source.
+      placeholder: "v0.1.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: windows
+    attributes:
+      label: Windows version
+      options:
+        - Windows 11
+        - Windows 10
+        - Windows Server
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: A clear description of the bug and its impact.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the exact actions, keys pressed or dialogs used.
+      placeholder: |
+        1. Open MyShell
+        2. ...
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen instead?
+    validations:
+      required: true
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots or logs
+      description: Optional. Remove or redact any sensitive information first.
+      render: text
+    validations:
+      required: false
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Additional context
+      description: GPU model, display scaling, server/terminal software version, etc.
+    validations:
+      required: false

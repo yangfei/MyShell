@@ -1,0 +1,45 @@
+{
+  "source": "Temporary-todo/visual-errors",
+  "purpose": "Deterministic fixtures derived from visual-errors captures/scripts for XtermSharp.Net 0.2.2 regressions.",
+  "fixtures": [
+    {
+      "id": "lorem-ipsum-multiscript",
+      "file": "lorem-ipsum-multiscript.txt",
+      "sourceScript": "Temporary-todo/visual-errors/lorem_ipsum_test/lorem_ipsum_test.sh",
+      "sourceCaptures": [
+        "Temporary-todo/visual-errors/lorem_ipsum_test/CsSshClient-bash-2-width-decrase.png",
+        "Temporary-todo/visual-errors/lorem_ipsum_test/putty-bash-2-width-decrase.png",
+        "Temporary-todo/visual-errors/lorem_ipsum_test/CsSshClient-bash-2.png"
+      ],
+      "issue": "#2",
+      "kind": "text-fixture",
+      "sizes": ["80x24", "145x43", "153x43"],
+      "notes": "Latin/Polish/Cyrillic/CJK lines used for width-decrease reflow + round-trip assertions. No PuTTY-defect parity expected."
+    },
+    {
+      "id": "lorem-ipsum-v3-mixed",
+      "file": "lorem-ipsum-v3-mixed.txt",
+      "sourceScript": "Temporary-todo/visual-errors/lorem_ipsum_test-v3/lorem_ipsum_test-v3.sh",
+      "sourceCaptures": [
+        "Temporary-todo/visual-errors/lorem_ipsum_test-v3/putty-fixedsys-exselsior-lorem_ipsum_test-v3.sh.png"
+      ],
+      "issue": "#2/#3-render",
+      "kind": "text-fixture",
+      "sizes": ["178x54", "120x40"],
+      "notes": "178-col ruler + Latin + box-drawing/CJK smoke lines derived from v3 benchmark. Arabic/Thai/BiDi cases are reference-only, not expected-parity goldens."
+    },
+    {
+      "id": "print256colours",
+      "file": "print256colours.in",
+      "sourceScript": "Temporary-todo/visual-errors/print256colours/print256colours.sh",
+      "sourceCaptures": [
+        "Temporary-todo/visual-errors/print256colours/CsSshClient-bash.png",
+        "Temporary-todo/visual-errors/print256colours/putty-bash.png"
+      ],
+      "issue": "#2-render/256color",
+      "kind": "escape-fixture",
+      "sizes": ["80x24"],
+      "notes": "256-color SGR 48;5 cube + greyscale ramp. Used by Avalonia render pixel assertions."
+    }
+  ]
+}

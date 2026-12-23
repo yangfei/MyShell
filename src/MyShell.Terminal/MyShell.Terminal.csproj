@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    MyShell.Terminal：终端仿真核心（无界面依赖）。
+    Engine\ 目录是引入的 XtermSharp.Net v0.2.19 源码（MIT，见 Engine\PROVENANCE.md），
+    命名空间保持 XtermSharp.Net；MyShell 自己的扩展放在 Engine 之外。
+  -->
+  <PropertyGroup>
+    <AssemblyName>MyShell.Terminal</AssemblyName>
+    <RootNamespace>MyShell.Terminal</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- 上游源码早于可空类型标注，也不使用隐式 using；这里保持与上游一致的编译条件 -->
+    <ImplicitUsings>disable</ImplicitUsings>
+    <!-- 仅豁免上游源码自带的告警（未使用成员、无法到达分支等） -->
+    <NoWarn>$(NoWarn);CS0162;CS0168;CS0169;CS0414;CS0649</NoWarn>
+    <IsTrimmable>true</IsTrimmable>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="MyShell.Terminal.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="NStack.Core" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,16 @@
+<Project>
+
+  <!-- 全仓库公共属性。包版本统一在 Directory.Packages.props 里管理。 -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <LangVersion>preview</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <Authors>MyShell contributors</Authors>
+    <Company>MyShell</Company>
+    <Product>MyShell</Product>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+
+</Project>

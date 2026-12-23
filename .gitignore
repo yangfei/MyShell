@@ -1,0 +1,28 @@
+# 构建产物
+bin/
+obj/
+out/
+publish/
+artifacts/
+*.user
+*.suo
+.vs/
+.idea/
+*.swp
+
+# 本地参考资料（下载的第三方源码，不入库）
+.ref/
+
+# 开发工具的本地数据
+.zcode/
+
+# 运行期数据与日志
+*.log
+TestResults/
+
+# 界面探针的临时数据目录（out/ 已被上面的构建产物规则忽略）
+tools/uiprobe/work/
+
+# Python
+__pycache__/
+*.pyc

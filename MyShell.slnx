@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MyShell.Terminal/MyShell.Terminal.csproj" />
+    <Project Path="src/MyShell.Core/MyShell.Core.csproj" />
+    <Project Path="src/MyShell.App/MyShell.App.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MyShell.Terminal.Tests/MyShell.Terminal.Tests.csproj" />
+    <Project Path="tests/MyShell.Core.Tests/MyShell.Core.Tests.csproj" />
+    <Project Path="tests/MyShell.App.Tests/MyShell.App.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- MyShell.Core：与界面无关的全部逻辑——安全外壳协议连接、文件传输、旧协议、会话与配置、凭据保管、脚本。 -->
+  <PropertyGroup>
+    <RootNamespace>MyShell.Core</RootNamespace>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SSH.NET" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" />
+    <ProjectReference Include="..\MyShell.Terminal\MyShell.Terminal.csproj" />
+  </ItemGroup>
+
+</Project>

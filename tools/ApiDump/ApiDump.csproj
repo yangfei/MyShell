@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 开发用工具：用反射列出程序集里某些类型的公开成员（查第三方库的准确接口）。不进解决方案。 -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>ApiDump</AssemblyName>
+    <RootNamespace>ApiDump</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\MyShell.Core\MyShell.Core.csproj" />
+    <!-- 界面框架的程序集要落到本工具的输出目录里，反射才加载得到 -->
+    <PackageReference Include="AwAUI.Desktop.App" />
+    <PackageReference Include="AwAUI.Icons.Lucide" />
+  </ItemGroup>
+
+</Project>

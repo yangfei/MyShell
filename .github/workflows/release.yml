@@ -1,0 +1,64 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish release
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install .NET 11 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Restore
+        run: dotnet restore MyShell.slnx
+
+      - name: Build
+        run: dotnet build MyShell.slnx -c Release --no-restore --nologo
+
+      - name: Test
+        run: dotnet test MyShell.slnx -c Release --no-build --nologo
+
+      - name: Publish self-contained single-file executable
+        run: >
+          dotnet publish src/MyShell.App/MyShell.App.csproj
+          -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true -p:DebugType=none
+          --nologo -o publish
+
+      - name: Package release assets
+        shell: pwsh
+        run: |
+          $version = '${{ github.ref_name }}'.TrimStart('v')
+          $zip = "MyShell-$version-win-x64.zip"
+          Compress-Archive -Path publish/MyShell.exe -DestinationPath $zip -CompressionLevel Optimal
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $zip" | Set-Content -Encoding ascii "$zip.sha256"
+          "VERSION=$version" >> $env:GITHUB_ENV
+          "ZIP_NAME=$zip" >> $env:GITHUB_ENV
+
+      - name: Create GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $argsList = @(
+            'release', 'create', '${{ github.ref_name }}',
+            $env:ZIP_NAME, "$env:ZIP_NAME.sha256",
+            '--title', "MyShell $env:VERSION",
+            '--generate-notes'
+          )
+          if ($env:VERSION.StartsWith('0.')) { $argsList += '--prerelease' }
+          gh @argsList

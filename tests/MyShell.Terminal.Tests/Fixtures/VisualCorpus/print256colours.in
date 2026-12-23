@@ -1,0 +1,4 @@
+# 256-color SGR fixture derived from Temporary-todo/visual-errors/print256colours/print256colours.sh
+# Cube 0-15: system colors (handled by theme); this fixture covers 16-231 cube + 232-255 greyscale.
+printf "\x1b[48;5;16m  \x1b[48;5;21m  \x1b[48;5;46m  \x1b[48;5;51m  \x1b[48;5;196m  \x1b[48;5;201m  \x1b[48;5;226m  \x1b[48;5;231m  \x1b[0m\n"
+printf "\x1b[48;5;232m  \x1b[48;5;243m  \x1b[48;5;244m  \x1b[48;5;255m  \x1b[0m\n"

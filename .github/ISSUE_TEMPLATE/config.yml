@@ -1,0 +1,9 @@
+blank_issues_enabled: false
+
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/yangfei/MyShell/security/advisories/new
+    about: Please report security issues privately, not in public issues.
+  - name: Questions and discussions
+    url: https://github.com/yangfei/MyShell/discussions
+    about: Ask questions, share ideas and discuss MyShell with the community.

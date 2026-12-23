@@ -1,0 +1,103 @@
+# NOTICE
+
+XtermSharp.Net
+Copyright (c) 2026 Michał Sokołowski and XtermSharp.Net contributors.
+Licensed under the MIT License — see `LICENSE`.
+
+This product includes software developed by third parties. The notices below
+are informational and do not modify the MIT License.
+
+## Upstream project — `migueldeicaza/XtermSharp`
+
+- Repository: https://github.com/migueldeicaza/XtermSharp
+- License: MIT — Copyright (c) 2019 Miguel de Icaza
+- Imported revision: `1bed529cd20748ef9da43753e8dd553f65fc5582`
+  (2020-12-04, branch `master`)
+
+XtermSharp.Net is derived from `migueldeicaza/XtermSharp` at the revision above.
+That is the exact revision that `CsSshClient.net` vendored as
+"XtermSharp @ 1bed529".
+
+## Upstream project — `xtermjs/xterm.js`
+
+- Repository: https://github.com/xtermjs/xterm.js
+- License: MIT — Copyright (c) 2017-2019 The xterm.js authors,
+  Copyright (c) 2014-2016 SourceLair Private Company,
+  Copyright (c) 2012-2013 Christopher Jeffrey
+
+`migueldeicaza/XtermSharp` is itself a C# port of `xterm.js`; the terminal
+semantics, escape-sequence handling and buffer model inherited by this
+repository therefore also derive from `xterm.js`.
+
+## How the code was imported
+
+The engine was imported as **real Git history**, not as a squashed snapshot:
+
+1. The upstream history reachable from `1bed529cd20748ef9da43753e8dd553f65fc5582`
+   was rewritten with `git-filter-repo` 2.47.0 so that the upstream
+   `XtermSharp/` directory maps to `src/XtermSharp.Net/`.
+2. The local `CsSshClient.net` history was filtered the same way, keeping the
+   commits that touched the vendored engine (`XtermEngine/` and its earlier
+   paths).
+3. The two histories were joined with a `git replace --graft` rebase baked in by
+   `git-filter-repo --replace-refs delete-no-add`, leaving a single linear
+   history with no `refs/replace/*` entries.
+
+Consequences: upstream commit authors, messages and dates are preserved, every
+upstream blob that was not intentionally edited keeps its original object hash
+(verifiable against GitHub), and `git log --follow` / `git blame` cross the
+import boundary. The file-by-file provenance audit and the reproducible splice
+script live in the `CsSshClient.net` repository under
+`docs/project-prompts/0.2.0/`.
+
+## Modifications made at import time
+
+The vendored drop is upstream `1bed529` plus the following deliberate edits,
+all carried over from `CsSshClient.net` (paths are relative to
+`src/XtermSharp.Net/`):
+
+| Area | Files | Change |
+| --- | --- | --- |
+| Line endings | `Buffer.cs`, `ReflowNarrower.cs`, `ReflowStrategy.cs`, `ReflowWider.cs` | Upstream blobs contain stray CRLF; the vendor import re-saved them as LF. Content is unchanged. |
+| Name collision | `InputHandlers/InputHandler.cs`, `SelectionService.cs` | `using Rune = System.Rune;` — with implicit usings enabled, bare `Rune` is ambiguous between `NStack.Rune` and `System.Text.Rune`. |
+| BEL reporting | `Terminal.cs` | Added `BellEvent` and `Bell()`; upstream swallowed `BEL` (0x07). |
+| Cursor style | `Terminal.cs` | Added `CursorStyle` property, `CursorStyleChanged` event and `SetCursorStyle` (DECSCUSR); upstream parsed and ignored it. |
+| Encoding | those three edited files | UTF-8 BOM dropped during vendoring. |
+
+Vendor-drop shape versus upstream `XtermSharp/` (39 files at the imported
+revision): `GlobalSuppressions.cs` and `Pty.cs` were not carried over (their
+concerns belong to the host application), `XtermSharp.csproj` is replaced by the
+SDK-style project files in this repository, and the upstream root `LICENSE` was
+copied into the engine directory.
+
+Post-import work (packaging, modernized project files, namespace and visibility
+changes, tests, tooling) is recorded in `CHANGELOG.md`. The engine bodies
+themselves remain attributable to the pinned upstream revision above.
+
+## Bundled fonts
+
+`XtermSharp.Net.Avalonia` embeds four monospace faces as Avalonia resources and
+registers them through `FontCatalog`; their licenses ship inside the package
+(`licenses/` in the `.nupkg`) and in the repository under
+`src/XtermSharp.Net.Avalonia/Assets/Licenses/`.
+
+| Face | File | License |
+| --- | --- | --- |
+| Inconsolata | `Assets/Inconsolata.ttf` | SIL Open Font License 1.1 (Copyright 2006 The Inconsolata Project Authors) |
+| JetBrains Mono | `Assets/JetBrainsMono-Regular.ttf` | SIL Open Font License 1.1 (Copyright 2020 The JetBrains Mono Project Authors) |
+| Source Code Pro | `Assets/SourceCodePro-Regular.ttf` | SIL Open Font License 1.1 (Copyright 2023 Adobe, Reserved Font Name 'Source') |
+| Fixedsys Excelsior 3.01 | `Assets/FSEX301.ttf` | Public domain / CC0 (Darien Valentine; upstream `github.com/kika/fixedsys`) |
+
+The fonts are redistributed unmodified. They are not part of the MIT-licensed
+source code; the licenses above govern them.
+
+## Runtime dependencies
+
+| Dependency | Version | License | Used by |
+| --- | --- | --- | --- |
+| `NStack.Core` | 0.12.0 | MIT (Miguel de Icaza) | `XtermSharp.Net` — `ustring` / `Rune` surface used by the vendored parser and buffer model |
+| `Avalonia` | 12.1.6 | MIT | `XtermSharp.Net.Avalonia` — control host |
+| `Avalonia.Skia` | 12.1.6 | MIT | `XtermSharp.Net.Avalonia` — Skia rendering backend |
+
+Build- and test-only packages are pinned centrally in `Directory.Packages.props`
+and are not redistributed with the packages.
