@@ -46,6 +46,7 @@ public sealed partial class TerminalCanvas : Component
 
     // 已经算进网格度量里的设置；与当前 Props 不一致时在绘制前重算
     string _appliedFamily = "";
+    string? _appliedWideFamily;
     float _appliedFontSize, _appliedLineSpacing, _appliedScale;
 
     // 运行状态
@@ -83,6 +84,9 @@ public sealed partial class TerminalCanvas : Component
     /// <summary>等宽字体族名，例如 Consolas、Cascadia Mono。</summary>
     public string Family { get; set; } = "Consolas";
 
+    /// <summary>双字体：宽字符（中日韩文字等）用的字体族名；为空时用主字体加系统回退。</summary>
+    public string? WideFamily { get; set; }
+
     /// <summary>字号（逻辑像素）。</summary>
     public float FontSize { get; set; } = 14f;
 
@@ -106,6 +110,15 @@ public sealed partial class TerminalCanvas : Component
 
     /// <summary>选中的格子的背景色；为空时不画选区。</summary>
     public Color? SelectionColor { get; set; }
+
+    /// <summary>查找命中的格子的背景色（不是当前匹配的那些）；为空时不画查找高亮。</summary>
+    public Color? SearchColor { get; set; }
+
+    /// <summary>当前匹配的格子的背景色；为空时用 <see cref="SearchColor"/>。</summary>
+    public Color? CurrentSearchColor { get; set; }
+
+    /// <summary>关键字高亮（高亮集）的规则；为空时不做关键字高亮。</summary>
+    public IReadOnlyList<HighlightRule>? Highlights { get; set; }
 
     /// <summary>输入法预编辑文本的底色。</summary>
     public Color CompositionBackground { get; set; } = Color.FromRgb(0x26, 0x4c, 0x78);
@@ -142,8 +155,9 @@ public sealed partial class TerminalCanvas : Component
 
     protected override Node Build()
     {
-        // 字体设置变了就让绘制版本号变化：画布因此重画，重画前会按新设置重算网格
-        if (Family != _appliedFamily || FontSize != _appliedFontSize || LineSpacing != _appliedLineSpacing) _paintVersion++;
+        // 组件重建（字体或其它设置变了）就让绘制版本号变化：画布因此重画。
+        // 字体变了重画前会按新设置重算网格；颜色、高亮这些 Props 是绘制时才读的，重建时也要重画一次才显出新颜色
+        _paintVersion++;
         var session = Session;
         int focusRequest = FocusRequest;
         UseEffect(() =>
@@ -156,10 +170,13 @@ public sealed partial class TerminalCanvas : Component
             session.Changed += OnSessionChanged;
             // 选区变了：哪些格子要画成选中得重新算
             session.Selection.SelectionChanged += OnSelectionChanged;
+            // 查找的匹配或当前匹配变了：同样得重算哪些格子高亮
+            session.SearchChanged += OnSearchChanged;
             return () =>
             {
                 session.Changed -= OnSessionChanged;
                 session.Selection.SelectionChanged -= OnSelectionChanged;
+                session.SearchChanged -= OnSearchChanged;
             };
         }, session);
         return new Div
@@ -206,14 +223,15 @@ public sealed partial class TerminalCanvas : Component
     void OnDraw(DrawingSurfacePaintContext ctx)
     {
         float scale = float.IsNaN(ctx.Scale) || ctx.Scale <= 0 ? 1f : ctx.Scale;
-        if (_renderer is null || Family != _appliedFamily || FontSize != _appliedFontSize ||
+        if (_renderer is null || Family != _appliedFamily || WideFamily != _appliedWideFamily || FontSize != _appliedFontSize ||
             LineSpacing != _appliedLineSpacing || scale != _appliedScale)
         {
             _appliedFamily = Family;
+            _appliedWideFamily = WideFamily;
             _appliedFontSize = FontSize;
             _appliedLineSpacing = LineSpacing;
             _appliedScale = scale;
-            var metrics = TerminalMetrics.Create(ctx.TextEngine.Fonts, Family, FontSize, LineSpacing, scale);
+            var metrics = TerminalMetrics.Create(ctx.TextEngine.Fonts, Family, FontSize, LineSpacing, scale, WideFamily);
             if (_renderer is null) _renderer = new TerminalRenderer(metrics, ctx.TextEngine.Fonts, "zh-CN");
             else _renderer.RebuildMetrics(metrics);
             FitTerminal(ctx.ContentBox);
@@ -225,6 +243,10 @@ public sealed partial class TerminalCanvas : Component
         _renderer.BoldColor = BoldColor;
         _renderer.SelectionColor = SelectionColor;
         _renderer.SelectionAt = SelectedRange;
+        _renderer.SearchColor = SearchColor;
+        _renderer.CurrentSearchColor = CurrentSearchColor;
+        _renderer.SearchAt = SearchRanges;
+        _renderer.Highlights = Highlights;
         GridMetrics = (_renderer.Metrics.CellWidth, _renderer.Metrics.CellHeight);
         lock (Session.Sync)
         {
@@ -247,6 +269,12 @@ public sealed partial class TerminalCanvas : Component
         {
             return Session.SelectedRange(row + Session.Terminal.Buffer.ViewportY);
         }
+    }
+
+    /// <summary>缓冲区第 <paramref name="bufferRow"/> 行上被查找命中的列区间（渲染高亮用）。</summary>
+    IReadOnlyList<SearchRange> SearchRanges(int bufferRow)
+    {
+        lock (Session.Sync) return Session.SearchRanges(bufferRow);
     }
 
     void OnSurfaceResized(Rect box, float scale)
@@ -285,6 +313,14 @@ public sealed partial class TerminalCanvas : Component
     void OnSelectionChanged()
     {
         // 引擎在后台线程上缩放或清屏时也会清掉选区：回到界面线程再动行缓存
+        var dispatcher = _dispatcher;
+        if (dispatcher is null || dispatcher.CheckAccess()) MarkSelectionDirty();
+        else dispatcher.Post(MarkSelectionDirty);
+    }
+
+    void OnSearchChanged(TerminalSession session)
+    {
+        // 匹配可能来自后台线程（新输出送进来时），同样回到界面线程再做
         var dispatcher = _dispatcher;
         if (dispatcher is null || dispatcher.CheckAccess()) MarkSelectionDirty();
         else dispatcher.Post(MarkSelectionDirty);

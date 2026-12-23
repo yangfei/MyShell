@@ -90,6 +90,18 @@ public sealed class SessionEntry
     /// <summary>文件标签一开始显示的本地目录。</summary>
     public string? LocalDirectory { get; set; }
 
+    /// <summary>本地终端（协议为 <see cref="SessionProtocol.LocalShell"/>）启动的命令行，例如 powershell.exe、wsl.exe；空表示 cmd.exe。</summary>
+    public string? LocalCommand { get; set; }
+
+    /// <summary>本地终端启动时的工作目录；空表示用户的主目录。</summary>
+    public string? LocalWorkingDirectory { get; set; }
+
+    /// <summary>串口终端（协议为 <see cref="SessionProtocol.Serial"/>）的设置。</summary>
+    public SerialSettings Serial { get; set; } = new();
+
+    /// <summary>会话连上后自动启动的端口转发规则。</summary>
+    public List<TunnelRule> Tunnels { get; set; } = [];
+
     /// <summary>备注。</summary>
     public string? Note { get; set; }
 
@@ -132,6 +144,8 @@ public sealed class SessionEntry
         copy.JumpSessionIds = [.. JumpSessionIds];
         copy.Terminal = Terminal.Clone();
         copy.Logging = Logging.Clone();
+        copy.Serial = Serial.Clone();
+        copy.Tunnels = [.. Tunnels.Select(rule => rule.Clone())];
         return copy;
     }
 

@@ -1,3 +1,5 @@
+using System.Text;
+using System.Text.RegularExpressions;
 using AwAUI.Graphics;
 using AwAUI.Graphics.Text;
 using AwAUI.Text;
@@ -46,6 +48,32 @@ public sealed class TerminalRenderer
     /// <summary>视口里第 row 行（0 起）的哪些列在选区里：从 <c>Start</c>（含）到 <c End</c>（不含）；这一行不在选区里时 End 为 -1。只在录制时调用。</summary>
     public Func<int, (int Start, int End)>? SelectionAt { get; set; }
 
+    /// <summary>查找命中的格子的背景色（不是当前匹配的那些）；为空时不画查找高亮。</summary>
+    public Color? SearchColor
+    {
+        get => _searchColor;
+        set { if (_searchColor != value) { _searchColor = value; MarkAllDirty(); } }
+    }
+
+    /// <summary>当前匹配的格子的背景色；为空时用 <see cref="SearchColor"/>。</summary>
+    public Color? CurrentSearchColor
+    {
+        get => _currentSearchColor;
+        set { if (_currentSearchColor != value) { _currentSearchColor = value; MarkAllDirty(); } }
+    }
+
+    /// <summary>缓冲区第 line 行（含回滚的绝对行号）上被查找命中的列区间；没有时为空。只在录制时调用。</summary>
+    public Func<int, IReadOnlyList<SearchRange>>? SearchAt { get; set; }
+
+    /// <summary>关键字高亮（高亮集）的规则，按顺序匹配，先匹配上的规则优先；为空或空表时不做关键字高亮。</summary>
+    public IReadOnlyList<HighlightRule>? Highlights
+    {
+        get => _highlights;
+        set { if (!ReferenceEquals(_highlights, value)) { _highlights = value; MarkAllDirty(); } }
+    }
+
+    IReadOnlyList<HighlightRule>? _highlights;
+
     public TerminalMetrics Metrics => _metrics;
 
     TerminalMetrics _metrics;
@@ -57,7 +85,7 @@ public sealed class TerminalRenderer
     CellView[] _cells = new CellView[1024];
     Color _themeForeground = Color.FromRgb(0xbb, 0xbb, 0xbb);
     Color _themeBackground = Color.FromRgb(0, 0, 0);
-    Color? _boldColor, _selectionColor;
+    Color? _boldColor, _selectionColor, _searchColor, _currentSearchColor;
     Color _defaultForeground, _defaultBackground;
     int _paletteVersion = -1;
 
@@ -291,30 +319,46 @@ public sealed class TerminalRenderer
         var runs = new List<TextRun>();
         TextRun? open = null;
 
+        // 关键字高亮：把这一行的文字拿出来按顺序套每条规则，记下每一格属于哪条规则（先匹配上的算数）
+        var rules = _highlights;
+        int[]? highlightOf = rules is { Count: > 0 } ? HighlightMap(cells, cols, rules) : null;
+        HighlightRule? RuleAt(int col) => highlightOf is not null && col >= 0 && col < highlightOf.Length && highlightOf[col] >= 0 ? rules![highlightOf[col]] : null;
+
         // 第一遍：连续且同色的背景格合成矩形，相接的同色矩形合成一批；与底色相同的格子不画（底色已整块铺过）。
-        // 选中的格子换成选区的背景色，文字颜色不变。
+        // 选中的格子、查找命中的格子、关键字高亮的格子换成各自的背景色，文字颜色不变；同时都在时选区优先、其次是查找。
         float y = row * metrics.CellHeight;
         var (selStart, selEnd) = SelectionColor is not null && SelectionAt is { } selectionAt ? selectionAt(row) : (0, -1);
+        var searchRanges = SearchColor is not null && SearchAt is { } searchAt ? searchAt(terminal.Buffer.ViewportY + row) : null;
+        Color? OverrideAt(int col)
+        {
+            if (col >= selStart && col < selEnd) return _selectionColor;
+            if (searchRanges is { Count: > 0 })
+            {
+                for (int i = 0; i < searchRanges.Count; i++)
+                {
+                    var range = searchRanges[i];
+                    if (col >= range.Start && col < range.End)
+                        return range.IsCurrent ? CurrentSearchColor ?? SearchColor : SearchColor;
+                }
+            }
+            if (highlightOf is not null && col >= 0 && col < highlightOf.Length && highlightOf[col] >= 0)
+            {
+                if (ParseColor(rules![highlightOf[col]].BackColor) is { } back) return back;
+            }
+            return null;
+        }
+
         int c = 0;
         while (c < cols)
         {
             var style = cells[c].Style;
             var color = ResolveColor(style, background: true);
             int start = c;
+            var over = OverrideAt(c);
             c++;
-            while (c < cols && SameBackground(cells[c].Style, style)) c++;
-            // 这一段与选区的交
-            int from = Math.Max(start, selStart), to = Math.Min(c, selEnd);
-            if (from >= to)
-            {
-                if (color != _defaultBackground) AddBackground(backgrounds, color, CellRect(start, c));
-            }
-            else
-            {
-                if (from > start && color != _defaultBackground) AddBackground(backgrounds, color, CellRect(start, from));
-                AddBackground(backgrounds, _selectionColor!.Value, CellRect(from, to));
-                if (to < c && color != _defaultBackground) AddBackground(backgrounds, color, CellRect(to, c));
-            }
+            while (c < cols && SameBackground(cells[c].Style, style) && OverrideAt(c) == over) c++;
+            if (over is { } highlight) AddBackground(backgrounds, highlight, CellRect(start, c));
+            else if (color != _defaultBackground) AddBackground(backgrounds, color, CellRect(start, c));
         }
 
         Rect CellRect(int first, int end) => new(first * metrics.CellWidth, y, (end - first) * metrics.CellWidth, metrics.CellHeight);
@@ -336,6 +380,12 @@ public sealed class TerminalRenderer
 
             bool bold = (style.Flags & CellFlags.Bold) != 0;
             bool italic = (style.Flags & CellFlags.Italic) != 0;
+            var rule = RuleAt(c);
+            if (rule is not null)
+            {
+                bold |= rule.Bold;
+                italic |= rule.Italic;
+            }
             var glyph = GetGlyph(cell.Code, bold, italic);
             if (glyph.Glyph == 0)
             {
@@ -347,6 +397,12 @@ public sealed class TerminalRenderer
             var color = ResolveColor(style, background: false);
             bool underline = (style.Flags & CellFlags.Underline) != 0;
             bool strike = (style.Flags & CellFlags.Strikethrough) != 0;
+            if (rule is not null)
+            {
+                underline |= rule.Underline;
+                strike |= rule.Strikeout;
+                if (ParseColor(rule.TextColor) is { } textColor) color = textColor;
+            }
             float cellW = cell.Width * metrics.CellWidth;
             float offset = CenteredOffset(cellW, glyph.Advance);
 
@@ -371,6 +427,86 @@ public sealed class TerminalRenderer
     // 宽字符（例如中文）的字形宽度不一定正好等于两格，格子比字形宽时居中摆放
     static float CenteredOffset(float cellWidth, float glyphWidth) =>
         glyphWidth > 0 && glyphWidth < cellWidth ? (cellWidth - glyphWidth) / 2f : 0f;
+
+    /// <summary>
+    /// 一行的关键字高亮：把这一行拼成文字，逐条规则匹配，得到「第几列属于第几条规则」的表（先匹配上的规则优先，没匹配到是 -1）。
+    /// </summary>
+    static int[] HighlightMap(ReadOnlySpan<CellView> cells, int cols, IReadOnlyList<HighlightRule> rules)
+    {
+        var map = new int[cols];
+        Array.Fill(map, -1);
+        var text = new StringBuilder(cols);
+        var columnOf = new List<int>(cols + 1);
+        int endColumn = 0;
+        for (int col = 0; col < cols; col++)
+        {
+            var cell = cells[col];
+            if (cell.Width == 0) continue;   // 宽字符的续格
+            int code = cell.Code <= 0 ? 32 : cell.Code;
+            if (code < 0x10000) { text.Append((char)code); columnOf.Add(col); }
+            else { text.Append(char.ConvertFromUtf32(code)); columnOf.Add(col); columnOf.Add(col); }
+            endColumn = col + cell.Width;
+        }
+        columnOf.Add(endColumn);
+        // 行尾的空白去掉（与查找的口径一致）
+        int end = text.Length;
+        while (end > 0 && text[end - 1] == ' ') end--;
+        if (end == 0) return map;
+        if (end < text.Length)
+        {
+            text.Length = end;
+            columnOf.RemoveRange(end + 1, columnOf.Count - end - 1);
+        }
+        string row = text.ToString();
+
+        for (int i = 0; i < rules.Count; i++)
+        {
+            var rule = rules[i];
+            if (!rule.Enabled || rule.Keyword.Length == 0) continue;
+            if (rule.UseRegex)
+            {
+                Regex regex;
+                try
+                {
+                    regex = new Regex(rule.Keyword, RegexOptions.CultureInvariant | (rule.CaseSensitive ? RegexOptions.None : RegexOptions.IgnoreCase));
+                }
+                catch (ArgumentException) { continue; }   // 正则写法有误的规则跳过
+                foreach (Match match in regex.Matches(row))
+                {
+                    if (match.Length > 0) MarkSpan(map, columnOf, match.Index, match.Length, i);
+                }
+            }
+            else
+            {
+                var comparison = rule.CaseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+                int at = 0;
+                int step = Math.Max(1, rule.Keyword.Length);
+                while (at <= row.Length - rule.Keyword.Length)
+                {
+                    int found = row.IndexOf(rule.Keyword, at, comparison);
+                    if (found < 0) break;
+                    MarkSpan(map, columnOf, found, rule.Keyword.Length, i);
+                    at = found + step;
+                }
+            }
+        }
+        return map;
+    }
+
+    static void MarkSpan(int[] map, List<int> columnOf, int index, int length, int rule)
+    {
+        if (index < 0 || length <= 0 || index + length >= columnOf.Count) return;
+        int start = columnOf[index], end = columnOf[index + length];
+        for (int col = start; col < end && col < map.Length; col++)
+            if (map[col] < 0) map[col] = rule;   // 先匹配上的规则优先
+    }
+
+    static Color? ParseColor(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        if (TerminalPalette.NormalizeColor(text) is not { } hex) return null;
+        return Color.FromRgb(Convert.ToByte(hex[1..3], 16), Convert.ToByte(hex[3..5], 16), Convert.ToByte(hex[5..7], 16));
+    }
 
     static bool SameBackground(in CellStyle a, in CellStyle b) =>
         a.Background == b.Background && (a.Flags & CellFlags.Inverse) == (b.Flags & CellFlags.Inverse);
@@ -418,6 +554,19 @@ public sealed class TerminalRenderer
     GlyphInfo LookupGlyph(int code, bool bold, bool italic)
     {
         var metrics = Metrics;
+        // 双字体：指定了宽字符（中日韩文字等）的专用字体时，宽字符先用它，它没有这个字再走下面的回退
+        if (metrics.Wide is { } wideFace && TerminalScreen.CellWidth(code) == 2)
+        {
+            var wide = bold && metrics.WideBold is { } wideBoldFace ? wideBoldFace : wideFace;
+            if (wide.TryGetGlyph(code, out ushort wideGlyph) && wideGlyph != 0)
+            {
+                var wideFlags = GlyphRunFlags.None;
+                if (bold && wide.Descriptor.Weight.Value < 600) wideFlags |= GlyphRunFlags.SyntheticBold;
+                if (italic && wide.Descriptor.Style != FontStyle.Italic && wide.Descriptor.Style != FontStyle.Oblique)
+                    wideFlags |= GlyphRunFlags.SyntheticOblique;
+                return new GlyphInfo(wide, wideGlyph, Advance(wide, wideGlyph), wideFlags);
+            }
+        }
         // 字体族有真正的粗体就用它（笔画形状正确）；没有的字体（通常是回退的中文、表情字体）用加粗描边模拟
         FontFace face = bold && metrics.Bold is { } boldFace ? boldFace : metrics.Primary;
         var query = bold ? metrics.BoldQuery : metrics.Query;

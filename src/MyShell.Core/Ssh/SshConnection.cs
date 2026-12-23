@@ -78,22 +78,58 @@ public sealed class SshConnection : IDisposable
     /// 开一条本地端口转发：连到本机 <paramref name="boundHost"/>:<paramref name="boundPort"/> 的连接，经服务器转到 <paramref name="remoteHost"/>:<paramref name="remotePort"/>。
     /// 端口给 0 时由系统分配，实际端口见返回值的 <c>BoundPort</c>。
     /// </summary>
-    public ForwardedPortLocal ForwardLocal(string boundHost, uint boundPort, string remoteHost, uint remotePort)
+    public ForwardedPortLocal ForwardLocal(string boundHost, uint boundPort, string remoteHost, uint remotePort) =>
+        StartForward(new ForwardedPortLocal(boundHost, boundPort, remoteHost, remotePort));
+
+    /// <summary>
+    /// 开一条远程端口转发：让服务器在 <paramref name="remoteHost"/>:<paramref name="remotePort"/> 上监听，连接转到本机 <paramref name="localHost"/>:<paramref name="localPort"/>。
+    /// </summary>
+    public ForwardedPortRemote ForwardRemote(string remoteHost, uint remotePort, string localHost, uint localPort) =>
+        StartForward(new ForwardedPortRemote(remoteHost, remotePort, localHost, localPort));
+
+    /// <summary>
+    /// 开一条动态端口转发：在本机 <paramref name="boundHost"/>:<paramref name="boundPort"/> 上开 SOCKS 代理，经服务器出去。
+    /// </summary>
+    public ForwardedPortDynamic ForwardDynamic(string boundHost, uint boundPort) =>
+        StartForward(new ForwardedPortDynamic(boundHost, boundPort));
+
+    /// <summary>把转发加到连接上并启动；启动失败时从连接上摘掉并释放，再把异常抛给调用方。</summary>
+    T StartForward<T>(T forward) where T : ForwardedPort
     {
-        var forward = new ForwardedPortLocal(boundHost, boundPort, remoteHost, remotePort);
         Client.AddForwardedPort(forward);
-        forward.Start();
-        lock (_gate) _userForwards.Add(forward);
+        try
+        {
+            forward.Start();
+        }
+        catch
+        {
+            try { Client.RemoveForwardedPort(forward); } catch (Exception error) when (error is not OutOfMemoryException) { }
+            try { forward.Dispose(); } catch (Exception error) when (error is not OutOfMemoryException) { }
+            throw;
+        }
+        lock (_gate)
+        {
+            if (_disposed != 0)
+            {
+                try { forward.Stop(); } catch (Exception error) when (error is not OutOfMemoryException) { }
+                try { forward.Dispose(); } catch (Exception error) when (error is not OutOfMemoryException) { }
+                throw new ObjectDisposedException(nameof(SshConnection));
+            }
+            _userForwards.Add(forward);
+        }
         return forward;
     }
 
-    /// <summary>停止一条端口转发。</summary>
+    /// <summary>停止一条端口转发（重复调用或转发已经被清理时什么也不做）。</summary>
     public void StopForward(ForwardedPort forward)
     {
-        forward.Stop();
-        Client.RemoveForwardedPort(forward);
-        lock (_gate) _userForwards.Remove(forward);
-        forward.Dispose();
+        lock (_gate)
+        {
+            if (!_userForwards.Remove(forward)) return;
+        }
+        try { forward.Stop(); } catch (Exception error) when (error is not OutOfMemoryException) { }
+        try { Client.RemoveForwardedPort(forward); } catch (Exception error) when (error is not OutOfMemoryException) { }
+        try { forward.Dispose(); } catch (Exception error) when (error is not OutOfMemoryException) { }
     }
 
     /// <summary>主动断开。</summary>
@@ -107,6 +143,7 @@ public sealed class SshConnection : IDisposable
             _disposed = 1;
             foreach (var sftp in _separateSftps) sftp.Dispose();
             foreach (var forward in _userForwards) forward.Dispose();
+            _userForwards.Clear();
             for (int i = _clients.Length - 1; i >= 0; i--) _clients[i].Dispose();
             for (int i = _forwards.Length - 1; i >= 0; i--) _forwards[i].Dispose();
         }

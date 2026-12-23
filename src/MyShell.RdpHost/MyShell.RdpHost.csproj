@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    MyShell.RdpHost：远程桌面宿主进程（WinForms），承载 Windows 自带的远程桌面 ActiveX 控件（MsTscAx）。
+    主程序用 Process.Start 启动它，传入服务器、端口、用户名、标题、宽高等参数（参数名见 RdpHostArguments.cs）；
+    带主窗口句柄时它是挂在主窗口下面的子窗口（画面显示在 RDP 标签里），否则是独立窗口。
+    密码优先放在环境变量 MYSHELL_RDP_PASSWORD 里（不放进进程命令行）。
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>MyShell.RdpHost</AssemblyName>
+    <RootNamespace>MyShell.RdpHost</RootNamespace>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+    <!-- 程序文件和窗口的图标与主程序一致 -->
+    <ApplicationIcon>../../assets/myshell.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="../../assets/myshell.ico" LogicalName="MyShell.Icon.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 命令行参数解析与主程序共用同一份源码：不引用整个 MyShell.Core，免得把 SSH.NET 等依赖带进这个独立进程 -->
+    <Compile Include="..\MyShell.Core\Sessions\RdpHostArguments.cs" Link="RdpHostArguments.cs" />
+  </ItemGroup>
+
+</Project>

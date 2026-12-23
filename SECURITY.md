@@ -1,53 +1,39 @@
-# Security Policy
+# Security policy
 
 ## Supported versions
 
-MyShell is currently in early development. Security fixes are provided for the latest
-release only.
-
-| Version | Supported |
-| --- | --- |
-| 0.1.x (pre-release) | Yes |
-| Older | No |
+MyShell is in pre-release development. Only the **latest release** (and `main`) receives security fixes.
 
 ## Reporting a vulnerability
 
-**Please do not report security vulnerabilities through public GitHub issues,
-discussions or pull requests.**
+Please **do not** open a public issue for security problems.
 
-Use GitHub's private vulnerability reporting:
+Use GitHub's private vulnerability reporting for this repository:
 
-1. Go to <https://github.com/yangfei/MyShell/security/advisories/new>
-2. Describe the issue, affected version/commit, reproduction steps and potential impact.
-3. If possible, include a proof of concept that does not contain real credentials or
-   production hostnames.
+**https://github.com/yangfei/MyShell/security/advisories/new**
 
-You should receive an acknowledgement within a few days. Please allow time to investigate
-and prepare a fix before publicly disclosing the issue. We will credit reporters in the
-advisory unless you prefer to remain anonymous.
+Include a description, the affected version, reproduction steps and — if you have one — a proof of concept. You can expect an
+initial reply within a few days. If a fix is warranted, a patch release will be issued and the reporter credited in the release
+notes unless they prefer otherwise.
 
-## Scope
+## What counts as a security issue
 
-Areas of particular interest:
+Of particular interest for a terminal / file-transfer client:
 
-- Credential storage and encryption (DPAPI-protected secrets, import of saved passwords).
-- SSH host-key verification and connection handling (including jump hosts).
-- Session import parsers (Xshell `.xsh`, Xftp `.xfp`, Xshell color schemes).
-- Dependencies with known vulnerabilities.
-
-## Security design notes
-
-- Passwords and passphrases are never written to disk in plaintext; they are protected with
-  the Windows Data Protection API (DPAPI) bound to the current Windows user.
-- Host keys are verified before authentication and stored in OpenSSH `known_hosts` format.
-- Imported Xshell/Xftp sessions are copied into MyShell's own session store; original files
-  are not modified.
+- credential exposure: saved passwords or key passphrases recoverable without the Windows account or master password,
+  secrets leaking into logs, command lines, crash reports or temporary files
+- host key verification bypass, acceptance of a wrong or changed host key
+- path traversal or arbitrary file write in SFTP / FTP / ZMODEM file handling, or in the handling of remote file names
+- command or script injection through remote data (terminal output, script bridges)
+- loading of the Remote Desktop host or other executables from an untrusted location
 
 ## Out of scope
 
-- Issues requiring a compromised local Windows account or physical access to an unlocked
-  machine.
-- Vulnerabilities in third-party SSH servers or in Xshell/Xftp themselves.
-- Reports generated solely by automated scanners without a practical attack scenario.
+- Issues that require an attacker to already have code execution under your Windows account.
+- The remote machines you connect to being misconfigured; always verify host keys and use strong credentials.
+- Vulnerabilities in third-party dependencies: report them upstream, and open a regular issue here so we can update the package.
 
-Thank you for helping keep MyShell and its users safe.
+## Safe harbor
+
+We consider security research conducted in good faith, on systems you own or are authorized to test, and reported as described
+above, to be welcome and beneficial to the project.

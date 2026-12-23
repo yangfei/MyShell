@@ -8,7 +8,11 @@
 
   <ItemGroup>
     <PackageReference Include="SSH.NET" />
+    <PackageReference Include="FluentFTP" />
+    <PackageReference Include="System.IO.Ports" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" />
+    <!-- 脚本引擎：用 Jint 在本进程里执行 JavaScript（xsh 对象模型） -->
+    <PackageReference Include="Jint" />
     <ProjectReference Include="..\MyShell.Terminal\MyShell.Terminal.csproj" />
   </ItemGroup>
 

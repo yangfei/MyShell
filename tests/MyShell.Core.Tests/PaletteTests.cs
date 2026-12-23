@@ -119,7 +119,15 @@ public class AppSettingsTests
         string path = scratch.File("settings.json");
         Assert.False(System.IO.File.Exists(path));
 
-        var settings = new AppSettings { ColorScheme = "Solarized", CopyOnSelect = false, ImportPrompted = true };
+        var freshDefaults = new AppSettings();
+        Assert.False(freshDefaults.MinimizeToTray);
+        Assert.False(freshDefaults.CloseToTray);
+
+        var settings = new AppSettings
+        {
+            ColorScheme = "Solarized", CopyOnSelect = false, ImportPrompted = true,
+            MinimizeToTray = true, CloseToTray = true,
+        };
         settings.Shortcuts["session.new"] = "Ctrl+Alt+N";
         settings.Save(path);
 
@@ -127,12 +135,16 @@ public class AppSettingsTests
         Assert.Equal("Solarized", loaded.ColorScheme);
         Assert.False(loaded.CopyOnSelect);
         Assert.True(loaded.ImportPrompted);
+        Assert.True(loaded.MinimizeToTray);
+        Assert.True(loaded.CloseToTray);
         Assert.Equal("Ctrl+Alt+N", loaded.Shortcuts["session.new"]);
         Assert.Equal("Consolas", loaded.Terminal.FontFamily);
 
         System.IO.File.WriteAllText(path, "{ 坏了");
         var fresh = AppSettings.Load(path);
         Assert.Equal("Xterm", fresh.ColorScheme);
+        Assert.False(fresh.MinimizeToTray);
+        Assert.False(fresh.CloseToTray);
         Assert.True(System.IO.File.Exists(path + ".broken"), "坏文件应另存一份");
     }
 

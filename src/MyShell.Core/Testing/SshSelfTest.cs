@@ -441,8 +441,8 @@ public static class SshSelfTest
 
         await Run("会话条目：还没实现的协议直接说明", async () =>
         {
-            var entry = Make("远程登录", User, Password);
-            entry.Protocol = SessionProtocol.Telnet;
+            var entry = Make("串口设备", User, Password);
+            entry.Protocol = SessionProtocol.Serial;
             using var connection = new TerminalConnection(entry, Resolve, protector, verifier, SilentPrompter.Instance);
             ConnectionState state = await connection.ConnectAsync(100, 30);
             if (state != ConnectionState.Failed || connection.Message?.Contains("后面的版本", StringComparison.Ordinal) != true)

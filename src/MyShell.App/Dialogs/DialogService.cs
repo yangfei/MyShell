@@ -109,6 +109,15 @@ public sealed class ConfirmDialog : DialogRequest<bool>
     protected override bool CancelledResult => false;
 }
 
+/// <summary>只显示一段文字的消息框（脚本的 xsh.Dialog.MsgBox）：点「确定」关掉。</summary>
+public sealed class MessageDialog : DialogRequest<bool>
+{
+    /// <summary>「确定」按钮上的文字。</summary>
+    public string YesText { get; init; } = "确定";
+
+    protected override bool CancelledResult => false;
+}
+
 /// <summary>向用户要一段文字（例如快速连接时缺的用户名）。</summary>
 public sealed class InputDialog : DialogRequest<string?>
 {

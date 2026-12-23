@@ -30,7 +30,7 @@ public sealed record MenuSeparator : MenuNode
 }
 
 /// <summary>
-/// 菜单栏：按 Xshell 8 的分类与文字排。条目的文字沿用 Xshell 中文版（括号里是助记字母），
+/// 菜单栏：按 Xshell 8 的分类、分组与分隔线排。条目的文字沿用 Xshell 中文版（括号里是助记字母），
 /// 右侧显示这个操作的默认快捷键；还没有做的功能不列进来。
 /// </summary>
 public sealed partial class MenuBar : Component
@@ -38,7 +38,40 @@ public sealed partial class MenuBar : Component
     protected override Node Build()
     {
         var workspace = Use<WorkspaceStore>();
+        _ = workspace.ShortcutsVersion.Value;   // 快捷键映射改过以后重建，菜单右侧的快捷键文字跟着变
+        _ = workspace.QuickCommands.Value;      // 快速命令的名字改了以后菜单跟着变
         if (workspace.MenuBarVisible.Value is false) return new Div { Style = "display:none" };
+
+        var tops = new NodeList();
+        foreach (var top in CreateMenuTree(workspace))
+        {
+            var items = new NodeList();
+            Fill(items, top.Items, workspace);
+            tops.Add(new MenuItem { Key = top.Header, Header = top.Header, Children = items });
+        }
+
+        var bar = new AwAUI.Controls.Menu { Children = tops };
+
+        var row = new Div { Class = "sh-menubar" };
+        row.Children.Add(bar);
+        return row;
+    }
+
+    /// <summary>整棵菜单树（界面构建与单元测试共用）：六个顶级菜单，按 Xshell 的风格分组并带分隔线。</summary>
+    public static IReadOnlyList<MenuGroup> CreateMenuTree(WorkspaceStore workspace)
+    {
+        var quickItems = new List<MenuNode>();
+        var quickCommands = workspace.QuickCommands.Value;
+        for (int i = 0; i < quickCommands.Count; i++)
+        {
+            int number = i + 1;
+            string name = quickCommands[i].Name;
+            string label = string.IsNullOrWhiteSpace(name) ? $"快速命令 {number}" : $"{number}. {name}";
+            quickItems.Add(new MenuAction(label, ShellCommands.QuickCommand, number));
+        }
+
+        var moveItems = new List<MenuNode>();
+        for (int i = 1; i <= 10; i++) moveItems.Add(new MenuAction($"第 {i} 个标签", ShellCommands.MoveSessionTab, i));
 
         var file = new MenuGroup("文件(F)", new MenuNode[]
         {
@@ -48,7 +81,32 @@ public sealed partial class MenuBar : Component
                 new MenuCustom("文件夹(F)", () => workspace.CreateFolder()),
             }),
             new MenuAction("打开(O)...", ShellCommands.OpenSession),
+            MenuSeparator.Instance,
             new MenuAction("属性(P)...", ShellCommands.SessionProperties),
+            new MenuAction("断开连接(D)", ShellCommands.Disconnect),
+            new MenuAction("重新连接(R)", ShellCommands.Reconnect),
+            MenuSeparator.Instance,
+            new MenuGroup("传输(T)", new MenuNode[]
+            {
+                new MenuAction("用 ZMODEM 接收(R)", ShellCommands.ZmodemReceive),
+                new MenuAction("用 ZMODEM 发送(S)...", ShellCommands.ZmodemSend),
+            }),
+            MenuSeparator.Instance,
+            new MenuGroup("日志(G)", new MenuNode[]
+            {
+                new MenuAction("开始日志记录(S)...", ShellCommands.StartLogging),
+                new MenuAction("停止日志记录(T)", ShellCommands.StopLogging),
+                MenuSeparator.Instance,
+                new MenuAction("打开日志文件(O)", ShellCommands.OpenLogFile),
+                new MenuAction("打开日志文件夹(F)", ShellCommands.OpenLogFolder),
+                MenuSeparator.Instance,
+                new MenuCheck("包括终端代码(C)", workspace.LogIncludeTerminalCode.Value, value =>
+                {
+                    workspace.LogIncludeTerminalCode.Value = value;
+                    workspace.Settings.LogIncludeTerminalCode = value;
+                    workspace.SaveSettings();
+                }, ShellCommands.ToggleLogTerminalCode),
+            }),
             MenuSeparator.Instance,
             new MenuAction("导入(I)...", ShellCommands.ImportSessions),
             MenuSeparator.Instance,
@@ -59,13 +117,15 @@ public sealed partial class MenuBar : Component
         {
             new MenuAction("复制(C)", ShellCommands.Copy),
             new MenuAction("粘贴(P)", ShellCommands.Paste),
+            new MenuAction("粘贴选区(Y)", ShellCommands.PasteSelection),
             new MenuAction("全选(A)", ShellCommands.SelectAll),
+            MenuSeparator.Instance,
+            new MenuAction("查找(F)...", ShellCommands.Find),
+            new MenuAction("撰写栏(B)", ShellCommands.FocusComposeBar),
             MenuSeparator.Instance,
             new MenuAction("清除屏幕(L)", ShellCommands.ClearScreen),
             new MenuAction("清除回滚缓冲区(B)", ShellCommands.ClearScrollback),
             new MenuAction("清除屏幕与回滚缓冲区(A)", ShellCommands.ClearScreenAndScrollback),
-            MenuSeparator.Instance,
-            new MenuAction("查找(F)...", ShellCommands.Find),
         });
 
         var view = new MenuGroup("查看(V)", new MenuNode[]
@@ -80,6 +140,30 @@ public sealed partial class MenuBar : Component
             MenuSeparator.Instance,
             new MenuCheck("会话管理器(M)", workspace.SessionPanelOpen.Value, value => workspace.SessionPanelOpen.Value = value, ShellCommands.FocusSessionManager),
             new MenuCheck("状态栏(B)", workspace.StatusBarVisible.Value, value => workspace.StatusBarVisible.Value = value),
+            new MenuCheck("快速命令栏(Q)", workspace.QuickCommandBarVisible.Value, value => workspace.QuickCommandBarVisible.Value = value),
+            new MenuCheck("隧道窗格(T)", workspace.TunnelPaneOpen.Value, value => workspace.TunnelPaneOpen.Value = value),
+            new MenuAction("地址栏输入(D)", ShellCommands.FocusAddressBar),
+            new MenuAction("焦点移到会话标签(T)", ShellCommands.FocusSessionTab),
+            MenuSeparator.Instance,
+            new MenuAction("更改布局(L)", ShellCommands.ChangeLayout),
+            new MenuAction("向上选择布局(U)", ShellCommands.ChooseLayoutUp),
+            new MenuCheck("多窗格全屏(M)", workspace.MultipaneFullScreen.Value, value => workspace.MultipaneFullScreen.Value = value, ShellCommands.MultipaneFullScreen),
+            new MenuCheck("简洁布局模式(S)", workspace.SimpleLayout.Value, value =>
+            {
+                if (value != workspace.SimpleLayout.Value) workspace.ToggleSimpleLayout();
+            }, ShellCommands.SimpleLayout),
+            MenuSeparator.Instance,
+            new MenuGroup("滚动(S)", new MenuNode[]
+            {
+                new MenuAction("向上滚动(U)", ShellCommands.ScrollUp),
+                new MenuAction("向下滚动(D)", ShellCommands.ScrollDown),
+                MenuSeparator.Instance,
+                new MenuAction("向上翻页(P)", ShellCommands.PageUp),
+                new MenuAction("向下翻页(N)", ShellCommands.PageDown),
+                MenuSeparator.Instance,
+                new MenuAction("滚动到开头(T)", ShellCommands.ScrollToTop),
+                new MenuAction("滚动到末尾(B)", ShellCommands.ScrollToEnd),
+            }),
             MenuSeparator.Instance,
             new MenuAction("增大字号", ShellCommands.IncreaseFontSize),
             new MenuAction("减小字号", ShellCommands.DecreaseFontSize),
@@ -98,6 +182,19 @@ public sealed partial class MenuBar : Component
             new MenuAction("用户密钥(U)...", ShellCommands.ManageUserKeys),
             new MenuAction("主机密钥(H)...", ShellCommands.ManageHostKeys),
             MenuSeparator.Instance,
+            new MenuAction("配色方案(C)...", ShellCommands.OpenColorSchemes),
+            new MenuAction("高亮集(H)...", ShellCommands.OpenHighlightSets),
+            new MenuAction("编辑快速命令(E)...", ShellCommands.OpenQuickCommands),
+            new MenuAction("按键映射(K)...", ShellCommands.OpenKeyMap),
+            new MenuAction("隧道(T)...", ShellCommands.OpenTunnels),
+            new MenuGroup("快速命令(Q)", quickItems),
+            MenuSeparator.Instance,
+            new MenuGroup("脚本(S)", new MenuNode[]
+            {
+                new MenuAction("运行脚本文件(R)...", ShellCommands.RunScript),
+                new MenuAction("脚本管理器(M)...", ShellCommands.ScriptManager),
+            }),
+            MenuSeparator.Instance,
             new MenuAction("选项(O)...", ShellCommands.OpenOptions),
         });
 
@@ -106,6 +203,16 @@ public sealed partial class MenuBar : Component
             new MenuAction("新建窗口(N)", ShellCommands.NewWindow),
             new MenuAction("新建终端(T)", ShellCommands.NewTerminal),
             new MenuAction("新建文件传输(F)", ShellCommands.NewFileTransfer),
+            MenuSeparator.Instance,
+            new MenuAction("打开新标签页(O)", ShellCommands.OpenNewTab),
+            new MenuAction("复制当前会话(D)", ShellCommands.DuplicateSession),
+            new MenuAction("关闭标签(C)", ShellCommands.CloseTab),
+            MenuSeparator.Instance,
+            new MenuAction("下一个标签(X)", ShellCommands.NextSessionTab),
+            new MenuAction("上一个标签(V)", ShellCommands.PreviousSessionTab),
+            new MenuGroup("移动到标签(M)", moveItems),
+            MenuSeparator.Instance,
+            new MenuAction("标签管理器(T)...", ShellCommands.OpenTabManager),
         });
 
         var help = new MenuGroup("帮助(H)", new MenuNode[]
@@ -115,19 +222,7 @@ public sealed partial class MenuBar : Component
             new MenuAction("关于 MyShell(A)...", ShellCommands.About),
         });
 
-        var tops = new NodeList();
-        foreach (var top in new MenuGroup[] { file, edit, view, tools, windowMenu, help })
-        {
-            var items = new NodeList();
-            Fill(items, top.Items, workspace);
-            tops.Add(new MenuItem { Key = top.Header, Header = top.Header, Children = items });
-        }
-
-        var bar = new AwAUI.Controls.Menu { Children = tops };
-
-        var row = new Div { Class = "sh-menubar" };
-        row.Children.Add(bar);
-        return row;
+        return [file, edit, view, tools, windowMenu, help];
     }
 
     static void Fill(NodeList target, IReadOnlyList<MenuNode> nodes, WorkspaceStore workspace)
@@ -153,7 +248,7 @@ public sealed partial class MenuBar : Component
                     {
                         Key = key,
                         Header = action.Header,
-                        InputGesture = gestures.GestureFor(action.CommandId),
+                        InputGesture = gestures.GestureFor(action.CommandId, action.Argument),
                         OnClick = _ => workspace.RunCommand(action.CommandId, action.Argument),
                     });
                     break;

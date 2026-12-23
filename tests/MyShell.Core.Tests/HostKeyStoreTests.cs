@@ -134,6 +134,54 @@ public class HostKeyStoreTests
     }
 
     [Fact]
+    public void 枚举已记录主机_删除选中与清空全部都会写回名单文件()
+    {
+        using var scratch = new Scratch();
+        string file = scratch.File("known_hosts");
+        File.WriteAllText(file,
+            $"10.0.0.1 ssh-ed25519 {Convert.ToBase64String(KeyAData)}\n"
+            + $"[files.example]:2222 ecdsa-sha2-nistp256 {Convert.ToBase64String(KeyBData)}\n"
+            + $"[only.fingerprint]:2200 ssh-rsa {HostKeyStore.FingerprintSha256(KeyBData)}\n");
+        var store = new HostKeyStore(file);
+
+        var entries = store.List();
+        Assert.Equal(3, entries.Count);
+        var plain = entries.Single(e => e.Host == "10.0.0.1");
+        Assert.Equal(22, plain.Port);
+        Assert.Equal("10.0.0.1", plain.Name);
+        Assert.Equal("ssh-ed25519", plain.Algorithm);
+        Assert.Equal(HostKeyStore.FingerprintSha256(KeyAData), plain.FingerprintSha256);
+        Assert.True(plain.HasKey);
+        var custom = entries.Single(e => e.Host == "files.example");
+        Assert.Equal(2222, custom.Port);
+        Assert.Equal("[files.example]:2222", custom.Name);
+        Assert.Equal("ecdsa-sha2-nistp256", custom.Algorithm);
+        Assert.Equal(HostKeyStore.FingerprintSha256(KeyBData), custom.FingerprintSha256);
+        Assert.True(custom.HasKey);
+        var fingerprintOnly = entries.Single(e => e.Host == "only.fingerprint");
+        Assert.Equal(2200, fingerprintOnly.Port);
+        Assert.False(fingerprintOnly.HasKey);
+        Assert.Equal(HostKeyStore.FingerprintSha256(KeyBData), fingerprintOnly.FingerprintSha256);
+
+        // 删除选中：内存和文件里都只剩另外两台
+        store.Forget(plain.Host, plain.Port);
+        Assert.DoesNotContain(store.List(), e => e.Host == "10.0.0.1");
+        Assert.Contains(store.List(), e => e.Host == "files.example");
+        var reloaded = new HostKeyStore(file);
+        Assert.False(reloaded.IsKnown("10.0.0.1", 22));
+        Assert.True(reloaded.IsKnown("files.example", 2222));
+        Assert.Equal(2, reloaded.List().Count);
+        Assert.DoesNotContain("10.0.0.1", File.ReadAllText(file), StringComparison.Ordinal);
+
+        // 清空全部：名单变成空的，文件也写空
+        store.Clear();
+        Assert.Empty(store.List());
+        Assert.Empty(new HostKeyStore(file).List());
+        Assert.Equal("", File.ReadAllText(file).Trim());
+        Assert.False(store.IsKnown("files.example", 2222));
+    }
+
+    [Fact]
     public void 指纹算法与_ssh_keygen一致()
     {
         // ssh-keygen -lf 对这把 ed25519 公钥的真实输出：256 SHA256:kmYcvdi2GkPeWxB6XLjrZB8JHsy2Hm8luHMFp9GMvqk test@host (ED25519)

@@ -1,4 +1,5 @@
 using System.Text;
+using MyShell.Core.Security;
 
 namespace MyShell.Core.Sessions;
 
@@ -133,6 +134,62 @@ public sealed class SessionStore
             }
             session.Name = newName;
             SessionFile.Write(file, session);
+        }
+    }
+
+    /// <summary>
+    /// 把全部会话里的密码与私钥口令从旧保护方案换成新保护方案。
+    /// 先把所有密文用旧方案解开验证一遍，全部能解开才开始写；任何一个解不开就抛 <see cref="InvalidDataException"/>，一个文件都不改。
+    /// 写回过程中出错时把已经改过的文件恢复原样。返回改写过的会话数。
+    /// </summary>
+    public int ReencryptSecrets(ISecretProtector oldProtector, ISecretProtector newProtector)
+    {
+        lock (_gate)
+        {
+            var catalog = Load();
+            if (catalog.Problems.Count > 0)
+                throw new InvalidDataException("有会话文件读不出来，不能更换密码保护方式：" + catalog.Problems[0].Message);
+
+            var plans = new List<(SessionEntry Entry, string Path, byte[] Backup, Secret Password, Secret Passphrase)>();
+            foreach (SessionEntry session in catalog.Sessions)
+            {
+                Secret password = ReencryptSecret(session.Password, oldProtector, newProtector, session, "密码");
+                Secret passphrase = ReencryptSecret(session.KeyPassphrase, oldProtector, newProtector, session, "私钥口令");
+                if (password == session.Password && passphrase == session.KeyPassphrase) continue;
+                if (!_filesById.TryGetValue(session.Id, out string? path) || !File.Exists(path))
+                    throw new InvalidDataException("找不到会话文件：" + session.Name);
+                plans.Add((session, path, File.ReadAllBytes(path), password, passphrase));
+            }
+
+            var written = new List<(string Path, byte[] Backup)>();
+            try
+            {
+                foreach (var plan in plans)
+                {
+                    plan.Entry.Password = plan.Password;
+                    plan.Entry.KeyPassphrase = plan.Passphrase;
+                    SessionFile.Write(plan.Path, plan.Entry);
+                    written.Add((plan.Path, plan.Backup));
+                }
+            }
+            catch
+            {
+                foreach (var item in written)
+                {
+                    try { File.WriteAllBytes(item.Path, item.Backup); }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+                }
+                throw;
+            }
+            return written.Count;
+
+            static Secret ReencryptSecret(Secret secret, ISecretProtector oldProtector, ISecretProtector newProtector, SessionEntry session, string what)
+            {
+                if (secret.IsEmpty) return secret;
+                string? plain = oldProtector.Unprotect(secret);
+                if (plain is null) throw new InvalidDataException($"会话「{session.Name}」的{what}解不开，无法更换密码保护方式");
+                return newProtector.Protect(plain);
+            }
         }
     }
 

@@ -24,6 +24,7 @@ public static class ShellCommands
     public const string PreviousSessionTab = "tab.previous";
     public const string RecentSessionTab = "tab.recent";
     public const string MoveSessionTab = "tab.moveTo";
+    public const string OpenTabManager = "tab.manager";
     public const string NewWindow = "window.new";
     public const string WindowPrevious = "window.previous";
     public const string WindowNext = "window.next";
@@ -62,6 +63,20 @@ public static class ShellCommands
 
     // ----- 工具
     public const string QuickCommand = "quickCommand.run";
+    public const string OpenKeyMap = "tools.keyMap";
+    public const string OpenQuickCommands = "tools.quickCommands";
+    public const string OpenTunnels = "tools.tunnels";
+
+    // ----- 脚本（xsh 对象模型）
+    public const string RunScript = "script.run";
+    public const string ScriptManager = "script.manager";
+
+    // ----- 日志
+    public const string StartLogging = "log.start";
+    public const string StopLogging = "log.stop";
+    public const string OpenLogFile = "log.openFile";
+    public const string OpenLogFolder = "log.openFolder";
+    public const string ToggleLogTerminalCode = "log.includeTerminalCode";
 
     const KeyModifiers None = KeyModifiers.None;
     const KeyModifiers Ctrl = KeyModifiers.Control;
@@ -75,6 +90,10 @@ public static class ShellCommands
     // ----- 文件传输（Xftp）
     public const string NavigateBack = "file.back";
 
+    // ----- ZMODEM 文件传输（终端字节流里跑）
+    public const string ZmodemReceive = "transfer.zmodemReceive";
+    public const string ZmodemSend = "transfer.zmodemSend";
+
     // ----- 只在菜单里出现的动作（没有默认快捷键）
     public const string SelectAll = "edit.selectAll";
     public const string ImportSessions = "session.import";
@@ -82,6 +101,8 @@ public static class ShellCommands
     public const string ManageUserKeys = "tools.userKeys";
     public const string ManageHostKeys = "tools.hostKeys";
     public const string OpenOptions = "tools.options";
+    public const string OpenColorSchemes = "tools.colorSchemes";
+    public const string OpenHighlightSets = "tools.highlightSets";
     public const string OpenHelp = "help.topics";
     public const string About = "help.about";
     public const string NavigateForward = "file.forward";

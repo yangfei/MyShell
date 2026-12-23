@@ -15,6 +15,13 @@ public sealed class TerminalMetrics
     /// <summary>字体族自带的粗体字形；字体族没有粗体时为空，这时用“加粗描边”模拟。</summary>
     public required FontFace? Bold { get; init; }
     public required FontQuery BoldQuery { get; init; }
+
+    /// <summary>宽字符（中日韩文字等）用的专用字体（双字体）；没有单独指定时为空，用主字体加系统回退。</summary>
+    public FontFace? Wide { get; init; }
+
+    /// <summary>宽字符字体的粗体字形；字体族没有粗体时为空。</summary>
+    public FontFace? WideBold { get; init; }
+
     public required float FontSize { get; init; }
     public required float CellWidth { get; init; }
     public required float CellHeight { get; init; }
@@ -37,7 +44,8 @@ public sealed class TerminalMetrics
     /// <param name="fontSize">字号（逻辑像素）。</param>
     /// <param name="lineSpacing">行距倍数，1 表示紧贴字体的行高。</param>
     /// <param name="scale">屏幕缩放比例。</param>
-    public static TerminalMetrics Create(FontManager fonts, string family, float fontSize, float lineSpacing, float scale)
+    /// <param name="wideFamily">宽字符（中日韩文字）用的字体；为空时用主字体加系统回退。</param>
+    public static TerminalMetrics Create(FontManager fonts, string family, float fontSize, float lineSpacing, float scale, string? wideFamily = null)
     {
         var query = new FontQuery(family);
         var primary = fonts.Match(query) ?? throw new InvalidOperationException($"找不到字体：{family}");
@@ -45,6 +53,17 @@ public sealed class TerminalMetrics
         var boldMatch = fonts.Match(boldQuery);
         // 没有单独的粗体时字体管理器会把常规字形原样返回
         var bold = boldMatch is { } b && !ReferenceEquals(b, primary) ? b : null;
+
+        // 双字体：宽字符单独用指定的字体（与主字体一样时不用另外处理）
+        FontFace? wide = null, wideBold = null;
+        if (!string.IsNullOrWhiteSpace(wideFamily) && !wideFamily.Equals(family, StringComparison.OrdinalIgnoreCase))
+        {
+            if (fonts.Match(new FontQuery(wideFamily)) is { } wideFace && !ReferenceEquals(wideFace, primary))
+            {
+                wide = wideFace;
+                if (fonts.Match(new FontQuery(wideFamily, FontWeight.Bold)) is { } wideBoldFace && !ReferenceEquals(wideBoldFace, wideFace)) wideBold = wideBoldFace;
+            }
+        }
 
         var m = primary.Metrics;
         float unitsPerEm = m.UnitsPerEm > 0 ? m.UnitsPerEm : 1f;
@@ -84,6 +103,8 @@ public sealed class TerminalMetrics
             Query = query,
             Bold = bold,
             BoldQuery = boldQuery,
+            Wide = wide,
+            WideBold = wideBold,
             FontSize = fontSize,
             CellWidth = Snap(advance, scale),
             CellHeight = cellHeight,

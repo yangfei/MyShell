@@ -3,6 +3,7 @@
     <Project Path="src/MyShell.Terminal/MyShell.Terminal.csproj" />
     <Project Path="src/MyShell.Core/MyShell.Core.csproj" />
     <Project Path="src/MyShell.App/MyShell.App.csproj" />
+    <Project Path="src/MyShell.RdpHost/MyShell.RdpHost.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/MyShell.Terminal.Tests/MyShell.Terminal.Tests.csproj" />

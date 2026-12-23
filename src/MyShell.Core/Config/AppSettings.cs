@@ -34,6 +34,15 @@ public sealed class AppSettings
     /// <summary>还有会话连着的时候关闭窗口先确认。</summary>
     public bool ConfirmOnExit { get; set; } = true;
 
+    /// <summary>最小化主窗口时隐藏到系统托盘（默认关闭）。</summary>
+    public bool MinimizeToTray { get; set; }
+
+    /// <summary>关闭主窗口时隐藏到系统托盘，不退出程序（默认关闭）。</summary>
+    public bool CloseToTray { get; set; }
+
+    /// <summary>日志里把终端控制序列也写进去（Xshell 的「包括终端代码」）。</summary>
+    public bool LogIncludeTerminalCode { get; set; }
+
     /// <summary>操作标识 → 按键描述，覆盖默认快捷键。</summary>
     public Dictionary<string, string> Shortcuts { get; set; } = new(StringComparer.Ordinal);
 

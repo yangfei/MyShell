@@ -6,6 +6,13 @@ namespace MyShell.Core.Ssh;
 /// <summary>服务器出示的主机密钥。</summary>
 public sealed record HostKeyInfo(string Host, int Port, string Algorithm, string FingerprintSha256, byte[] Key);
 
+/// <summary>名单里已经记录的一台主机及其密钥。</summary>
+public sealed record KnownHostEntry(string Host, int Port, string Algorithm, string FingerprintSha256, bool HasKey)
+{
+    /// <summary>名单里的名字（22 端口只写主机名，其它端口写成「[主机]:端口」）。</summary>
+    public string Name => HostKeyStore.Name(Host, Port);
+}
+
 /// <summary>
 /// 核对主机密钥：确认连上的确实是想连的那台机器，而不是中间人。
 /// </summary>
@@ -27,7 +34,7 @@ public sealed class HostKeyStore : IHostKeyVerifier
     readonly Dictionary<string, Dictionary<string, Entry>> _trusted = new(StringComparer.OrdinalIgnoreCase);   // 主机 → 指纹 → 条目
     readonly string? _path;
 
-    sealed record Entry(string Algorithm, string Fingerprint, byte[]? Key);
+    sealed record Entry(string Host, int Port, string Algorithm, string Fingerprint, byte[]? Key);
 
     public HostKeyStore(string? path = null)
     {
@@ -50,6 +57,18 @@ public sealed class HostKeyStore : IHostKeyVerifier
     public bool IsKnown(string host, int port)
     {
         lock (_gate) return _trusted.TryGetValue(Name(host, port), out var keys) && keys.Count > 0;
+    }
+
+    /// <summary>列出名单里记录的全部主机与密钥（按主机名、端口、指纹排序）。</summary>
+    public IReadOnlyList<KnownHostEntry> List()
+    {
+        lock (_gate)
+            return _trusted.Values.SelectMany(keys => keys.Values)
+                .Select(entry => new KnownHostEntry(entry.Host, entry.Port, entry.Algorithm, entry.Fingerprint, entry.Key is { Length: > 0 }))
+                .OrderBy(entry => entry.Host, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(entry => entry.Port)
+                .ThenBy(entry => entry.FingerprintSha256, StringComparer.Ordinal)
+                .ToList();
     }
 
     public async Task<bool> VerifyAsync(HostKeyInfo key, CancellationToken cancellationToken)
@@ -90,7 +109,7 @@ public sealed class HostKeyStore : IHostKeyVerifier
         lock (_gate)
         {
             if (!_trusted.TryGetValue(Name(key.Host, key.Port), out var keys)) _trusted[Name(key.Host, key.Port)] = keys = new(StringComparer.Ordinal);
-            keys[fingerprint] = new Entry(key.Algorithm, fingerprint, key.Key is { Length: > 0 } ? key.Key : null);
+            keys[fingerprint] = new Entry(key.Host, key.Port, key.Algorithm, fingerprint, key.Key is { Length: > 0 } ? key.Key : null);
         }
         Save();
     }
@@ -100,6 +119,26 @@ public sealed class HostKeyStore : IHostKeyVerifier
     {
         lock (_gate) _trusted.Remove(Name(host, port));
         Save();
+    }
+
+    /// <summary>清空整份名单并保存文件。</summary>
+    public void Clear()
+    {
+        lock (_gate) _trusted.Clear();
+        Save();
+    }
+
+    /// <summary>把名单里的名字拆回主机和端口：「[主机]:端口」或只有主机名（端口 22）。</summary>
+    static (string Host, int Port) SplitName(string name)
+    {
+        if (name.Length > 3 && name[0] == '[')
+        {
+            int close = name.IndexOf(']');
+            if (close > 1 && close + 2 < name.Length && name[close + 1] == ':'
+                && int.TryParse(name[(close + 2)..], out int port) && port is > 0 and <= 65535)
+                return (name[1..close], port);
+        }
+        return (name, 22);
     }
 
     void Load(IEnumerable<string> lines)
@@ -127,10 +166,12 @@ public sealed class HostKeyStore : IHostKeyVerifier
                     fingerprint = FingerprintSha256(keyData);
                 }
                 // 一行可以写多台主机，逗号分隔
-                foreach (string host in parts[0].Split(',', StringSplitOptions.RemoveEmptyEntries))
+                foreach (string rawHost in parts[0].Split(',', StringSplitOptions.RemoveEmptyEntries))
                 {
-                    if (!_trusted.TryGetValue(host, out var keys)) _trusted[host] = keys = new(StringComparer.Ordinal);
-                    keys[fingerprint] = new Entry(algorithm, fingerprint, keyData);
+                    var (host, port) = SplitName(rawHost);
+                    string name = Name(host, port);
+                    if (!_trusted.TryGetValue(name, out var keys)) _trusted[name] = keys = new(StringComparer.Ordinal);
+                    keys[fingerprint] = new Entry(host, port, algorithm, fingerprint, keyData);
                 }
             }
         }

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- 串口：灰蓝色，三根针脚加一条线 -->
+  <rect x="1.5" y="1.5" width="21" height="21" rx="5.5" fill="#64748B"/>
+  <g fill="#FFFFFF">
+    <circle cx="8.2" cy="9.4" r="1.35"/>
+    <circle cx="12" cy="9.4" r="1.35"/>
+    <circle cx="15.8" cy="9.4" r="1.35"/>
+  </g>
+  <path d="M7.4 14.9h9.2" fill="none" stroke="#FFFFFF" stroke-width="2.3" stroke-linecap="round"/>
+</svg>

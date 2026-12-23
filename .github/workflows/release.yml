@@ -38,12 +38,26 @@ jobs:
           -p:PublishSingleFile=true -p:DebugType=none
           --nologo -o publish
 
+      # 远程桌面宿主是单独的进程：放在 RdpHost\ 子目录里，主程序会到那里找
+      - name: Publish RDP host
+        run: >
+          dotnet publish src/MyShell.RdpHost/MyShell.RdpHost.csproj
+          -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true -p:DebugType=none
+          --nologo -o publish/RdpHost
+
       - name: Package release assets
         shell: pwsh
         run: |
           $version = '${{ github.ref_name }}'.TrimStart('v')
           $zip = "MyShell-$version-win-x64.zip"
-          Compress-Archive -Path publish/MyShell.exe -DestinationPath $zip -CompressionLevel Optimal
+          # 只打包程序本身和远程桌面宿主（放在 RdpHost\ 子目录里），不带调试符号
+          $staging = Join-Path $env:RUNNER_TEMP 'package'
+          New-Item -ItemType Directory -Force -Path $staging | Out-Null
+          Copy-Item publish/MyShell.exe $staging
+          Copy-Item publish/RdpHost (Join-Path $staging 'RdpHost') -Recurse
+          Get-ChildItem (Join-Path $staging 'RdpHost') -Filter *.pdb | Remove-Item
+          Compress-Archive -Path "$staging\*" -DestinationPath $zip -CompressionLevel Optimal
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $zip" | Set-Content -Encoding ascii "$zip.sha256"
           "VERSION=$version" >> $env:GITHUB_ENV

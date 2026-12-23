@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- 本地终端：深灰蓝，终端提示符 -->
+  <rect x="1.5" y="1.5" width="21" height="21" rx="5.5" fill="#334155"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M6.8 8.1 10.9 12 6.8 15.9"/>
+    <path d="M13.3 16h3.9"/>
+  </g>
+</svg>

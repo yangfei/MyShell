@@ -5,7 +5,15 @@
     <OutputType>WinExe</OutputType>
     <AssemblyName>MyShell</AssemblyName>
     <RootNamespace>MyShell.App</RootNamespace>
+    <!-- 程序文件自己的图标（资源管理器里看到的 MyShell.exe） -->
+    <ApplicationIcon>../../assets\myshell.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 程序图标（窗口标题栏、任务栏、托盘用）和会话类型的彩色图标（矢量），运行时从程序集里读出来 -->
+    <EmbeddedResource Include="../../assets\myshell.ico" LogicalName="MyShell.Icon.ico" />
+    <EmbeddedResource Include="Assets\protocols\*.svg" LogicalName="MyShell.Protocols.%(Filename)%(Extension)" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="AwAUI.Desktop.App" />

@@ -64,7 +64,7 @@ sealed partial class SessionSearchBox : Component
             {
                 // 回车：搜索结果只有一个会话时直接连它
                 var rows = SessionTreeBuilder.Build(workspace.Catalog.Value, workspace.SessionFilter.Value, workspace.CollapsedFolders.Value);
-                if (rows.Count == 1 && rows[0].Session is { } only) workspace.OpenSession(only);
+                if (rows.Count == 1 && rows[0].Session is { } only) workspace.OpenEntry(only);
             },
         });
         return box;
@@ -124,7 +124,7 @@ sealed partial class SessionRowView : Component
         bool isFolder = row.IsFolder;
         bool selected = isFolder ? workspace.SelectedFolder.Value == row.Path : workspace.SelectedSessionId.Value == row.Session!.Id;
         // 正在跑的会话名字加粗
-        bool running = !isFolder && workspace.Tabs.Value.Any(t => t.Entry.Id == row.Session!.Id && IsLive(t.State.Value));
+        bool running = !isFolder && workspace.Tabs.Value.Any(t => t.Kind is TabKind.Terminal or TabKind.Rdp && t.Entry.Id == row.Session!.Id && IsLive(t.State.Value));
 
         var view = new Div
         {
@@ -134,7 +134,7 @@ sealed partial class SessionRowView : Component
         view.OnClick = _ => Select(workspace, row);
         view.OnDoubleClick = _ =>
         {
-            if (row.Session is { } entry) workspace.OpenSession(entry);
+            if (row.Session is { } entry) workspace.OpenEntry(entry);
             else workspace.ToggleFolder(row.Path);
         };
         view.OnPointerUp = e =>
@@ -192,8 +192,8 @@ static class SessionMenus
     public static IReadOnlyList<ContextMenuItem> Session(WorkspaceStore workspace, SessionEntry entry) =>
     [
         // 正在跑的会话在「连接」前面有勾
-        new("连接(C)", () => workspace.OpenSession(entry), null, workspace.IsRunning(entry)),
-        new("在新标签中打开(W)", () => workspace.OpenSession(entry)),
+        new("连接(C)", () => workspace.OpenEntry(entry), null, workspace.IsRunning(entry)),
+        new("在新标签中打开(W)", () => workspace.OpenEntry(entry)),
         ContextMenuItem.Separator,
         new("属性(P)...", () => workspace.ShowSessionProperties(entry), "Alt+P"),
         ContextMenuItem.Separator,

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- FTP：琥珀色，上下箭头 -->
+  <rect x="1.5" y="1.5" width="21" height="21" rx="5.5" fill="#D97706"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M9.2 16.4V8.2"/>
+    <path d="M6.9 10.5 9.2 8.2 11.5 10.5"/>
+    <path d="M14.8 7.6v8.2"/>
+    <path d="M12.5 13.5 14.8 15.8 17.1 13.5"/>
+  </g>
+</svg>

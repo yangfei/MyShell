@@ -161,7 +161,7 @@ public sealed partial class TabItemView : Component
             workspace.ShowContextMenu(e.Position.X, e.Position.Y, TabMenu(workspace, tab));
         };
 
-        view.Children.Add(new Icon(ShellIcons.ForSession(tab.Entry)) { Size = "15px", Class = "sh-tab-icon" });
+        view.Children.Add(new Icon(tab.Kind == TabKind.Files ? ProtocolIcons.FileTransfer : ShellIcons.ForSession(tab.Entry)) { Size = "15px", Class = "sh-tab-icon" });
         var title = new Div { Class = "sh-tab-title", Children = { new Text(tab.Title.Value) } };
         title.Attributes["title"] = tab.Title.Value;
         view.Children.Add(title);
@@ -200,18 +200,31 @@ public sealed partial class TabItemView : Component
         if (delta != 0) controller.JumpTo(controller.OffsetX + delta, controller.OffsetY);
     }
 
-    static IReadOnlyList<ContextMenuItem> TabMenu(WorkspaceStore workspace, WorkspaceTab tab) =>
-    [
-        new("复制会话(D)", () => workspace.Duplicate(tab), "Shift+Alt+T"),
-        new("重新连接(R)", () => workspace.Reconnect(tab), "Ctrl+Shift+R"),
-        new("断开连接(C)", () => workspace.Disconnect(tab)),
-        ContextMenuItem.Separator,
-        new("关闭(C)", () => workspace.CloseTab(tab.Id), "Ctrl+Shift+F4"),
-        new("关闭其他选项卡(O)", () => workspace.CloseOtherTabs(tab.Id)),
-        new("关闭右侧标签页(R)", () => workspace.CloseTabsToRight(tab.Id)),
-        ContextMenuItem.Separator,
-        new("属性(P)...", () => workspace.ShowSessionProperties(tab.Entry), "Alt+P"),
-    ];
+    static IReadOnlyList<ContextMenuItem> TabMenu(WorkspaceStore workspace, WorkspaceTab tab)
+    {
+        // 文件标签没有自己的终端连接：不给「复制会话 / 重新连接 / 断开连接」
+        if (tab.Kind == TabKind.Files)
+        {
+            return
+            [
+                new("关闭(C)", () => workspace.CloseTab(tab.Id), "Ctrl+Shift+F4"),
+                new("关闭其他选项卡(O)", () => workspace.CloseOtherTabs(tab.Id)),
+                new("关闭右侧标签页(R)", () => workspace.CloseTabsToRight(tab.Id)),
+            ];
+        }
+        return
+        [
+            new("复制会话(D)", () => workspace.Duplicate(tab), "Shift+Alt+T"),
+            new("重新连接(R)", () => workspace.Reconnect(tab), "Ctrl+Shift+R"),
+            new("断开连接(C)", () => workspace.Disconnect(tab)),
+            ContextMenuItem.Separator,
+            new("关闭(C)", () => workspace.CloseTab(tab.Id), "Ctrl+Shift+F4"),
+            new("关闭其他选项卡(O)", () => workspace.CloseOtherTabs(tab.Id)),
+            new("关闭右侧标签页(R)", () => workspace.CloseTabsToRight(tab.Id)),
+            ContextMenuItem.Separator,
+            new("属性(P)...", () => workspace.ShowSessionProperties(tab.Entry), "Alt+P"),
+        ];
+    }
 }
 
 /// <summary>状态栏：当前会话的名字、协议、地址、用户名，右边是光标位置和连接状态。</summary>
@@ -231,12 +244,48 @@ public sealed partial class StatusBar : Component
         }
 
         var entry = tab.Entry;
+        if (tab.Kind == TabKind.Files)
+        {
+            // 文件标签没有终端光标和键盘锁定状态：显示会话信息，右边显示两边的当前路径
+            bar.Children.Add(Item(ShellIcons.FileTransfer, "文件传输"));
+            bar.Children.Add(Item(null, tab.SessionName.Value));
+            bar.Children.Add(Item(null, ProtocolName(entry.Protocol)));
+            string fileTarget = entry.Host.Length > 0 ? HostKeyStore.Name(entry.Host, entry.Port) : "";
+            bar.Children.Add(Item(ShellIcons.Desktop, fileTarget));
+            bar.Children.Add(Item(ShellIcons.User, entry.UserName));
+            bar.Children.Add(new Div { Class = "sh-status-spacer" });
+            if (tab.FilesState is { } files)
+            {
+                _ = files.Revision.Value;
+                bar.Children.Add(Item(null, "本地：" + files.Local.Navigator.CurrentPath, muted: true));
+                bar.Children.Add(Item(null, "远端：" + files.Remote.Navigator.CurrentPath, muted: true));
+            }
+            return bar;
+        }
+        if (tab.Kind == TabKind.Rdp)
+        {
+            // 远程桌面标签没有终端光标和键盘锁定状态：显示会话信息与连接状态
+            _ = tab.RdpState?.Revision.Value;
+            var rdpState = tab.State.Value;
+            bar.Children.Add(Item(ShellIcons.Desktop, "远程桌面"));
+            bar.Children.Add(Item(null, tab.SessionName.Value));
+            bar.Children.Add(Item(null, ProtocolName(entry.Protocol)));
+            string rdpTarget = entry.Host.Length > 0 ? HostKeyStore.Name(entry.Host, entry.Port) : "";
+            bar.Children.Add(Item(ShellIcons.Desktop, rdpTarget));
+            bar.Children.Add(Item(ShellIcons.User, entry.UserName));
+            bar.Children.Add(new Div { Class = "sh-status-spacer" });
+            bar.Children.Add(StatusText(tab, rdpState));
+            return bar;
+        }
         var state = tab.State.Value;
         bar.Children.Add(Item(state is ConnectionState.Connected ? ShellIcons.LockOpen : ShellIcons.Lock,
             state is ConnectionState.Connected ? "键盘已解锁" : "键盘已锁定"));
         bar.Children.Add(Item(null, tab.SessionName.Value));
         bar.Children.Add(Item(null, ProtocolName(entry.Protocol)));
-        bar.Children.Add(Item(ShellIcons.Desktop, entry.Host.Length > 0 ? HostKeyStore.Name(entry.Host, entry.Port) : ""));
+        string target = entry.Protocol == SessionProtocol.Serial
+            ? (string.IsNullOrWhiteSpace(entry.Serial.PortName) ? "" : $"{entry.Serial.PortName.Trim()} {entry.Serial.BaudRate}")
+            : entry.Host.Length > 0 ? HostKeyStore.Name(entry.Host, entry.Port) : "";
+        bar.Children.Add(Item(ShellIcons.Desktop, target));
         bar.Children.Add(Item(ShellIcons.User, entry.UserName));
         bar.Children.Add(new Div { Class = "sh-status-spacer" });
         var cursor = tab.Cursor.Value;
@@ -247,6 +296,7 @@ public sealed partial class StatusBar : Component
 
     static Node StatusText(WorkspaceTab tab, ConnectionState state) => state switch
         {
+            ConnectionState.Connected when tab.Kind == TabKind.Rdp => Item(null, tab.Message.Value ?? "远程桌面已连接", muted: true),
             ConnectionState.Connected => Item(null, tab.ServerVersion.Value is { } version ? version : "已连接", muted: true),
             ConnectionState.Connecting => Item(null, "正在连接…", muted: true),
             ConnectionState.Reconnecting => Item(ShellIcons.Warning, tab.Message.Value ?? "正在重新连接…", bad: true),

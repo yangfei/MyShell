@@ -43,6 +43,11 @@ def main() -> int:
     if work.exists():
         shutil.rmtree(work)
     (work / "sftp").mkdir(parents=True)
+    # 文件标签的探针步骤要看远端 SFTP 根目录里的内容：放几个测试文件和一个子文件夹（与 tools/sshtest/run.py 一致）
+    for index in range(5):
+        (work / "sftp" / f"file{index}.txt").write_text(f"测试文件 {index}\n", encoding="utf-8")
+    (work / "sftp" / "子目录").mkdir()
+    (work / "sftp" / "docs").mkdir()
     if OUT.exists():
         shutil.rmtree(OUT)
     OUT.mkdir(parents=True)

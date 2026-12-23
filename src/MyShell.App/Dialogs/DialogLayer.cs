@@ -36,7 +36,20 @@ public sealed partial class DialogLayer : Component
             HostKeyDialog hostKey => new HostKeyForm(hostKey) { Key = request },
             InputDialog input => new InputForm(input) { Key = request },
             ConfirmDialog confirm => new ConfirmForm(confirm) { Key = request },
+            MessageDialog message => new MessageForm(message) { Key = request },
+            ScriptsDialog scripts => new ScriptsForm(scripts) { Key = request },
             SessionPropertiesDialog properties => new PropertiesForm(properties) { Key = request },
+            OptionsDialog options => new OptionsForm(options) { Key = request },
+            ColorSchemesDialog schemes => new ColorSchemesForm(schemes) { Key = request },
+            HighlightSetsDialog highlightSets => new HighlightSetsForm(highlightSets) { Key = request },
+            KeyMapDialog keyMap => new KeyMapForm(keyMap) { Key = request },
+            QuickCommandsDialog quickCommands => new QuickCommandsForm(quickCommands) { Key = request },
+            TunnelsDialog tunnels => new TunnelsForm(tunnels) { Key = request },
+            TabManagerDialog tabManager => new TabManagerForm(tabManager) { Key = request },
+            UserKeysDialog userKeys => new UserKeysForm(userKeys) { Key = request },
+            HostKeysDialog hostKeys => new HostKeysForm(hostKeys) { Key = request },
+            PermissionsDialog permissions => new PermissionsForm(permissions) { Key = request },
+            MasterUnlockDialog unlock => new MasterUnlockForm(unlock) { Key = request },
             ImportWizardDialog import => new ImportWizardForm(import) { Key = request },
             _ => new Div { Class = "sh-dialog-text", Children = { new Text("这个对话框还没有做。") } },
         };
@@ -121,7 +134,7 @@ sealed partial class PasswordForm : Component
             DialogLayer.Field("主机(H):", _dialog.Host),
             DialogLayer.Field("用户名(U):", _dialog.UserName),
             DialogLayer.Field("密码(P):", new TextBox { IsPassword = true, TextChanged = value => _password = value, OnSubmit = _ => Submit() }),
-            new CheckBoxCtl { IsChecked = false, IsCheckedChanged = value => _remember = value == true, Children = [new Text("记住密码(R)")] },
+            new CheckBoxCtl { IsCheckedChanged = value => _remember = value == true, Children = [new Text("记住密码(R)")] },
             DialogLayer.Buttons(("确定", Submit, true), ("取消", Cancel, false)),
         },
     };
@@ -203,6 +216,20 @@ sealed partial class ConfirmForm : Component
         {
             DialogLayer.Buttons((_dialog.YesText, () => _dialog.Submit(true), true), ("取消", _dialog.Cancel, false)),
         },
+    };
+}
+
+/// <summary>消息框：只有一段说明（显示在对话框标题下面）和一个「确定」按钮。</summary>
+sealed partial class MessageForm : Component
+{
+    readonly MessageDialog _dialog;
+
+    public MessageForm(MessageDialog dialog) => _dialog = dialog;
+
+    protected override Node Build() => new Div
+    {
+        Class = "sh-dialog-body",
+        Children = { DialogLayer.Buttons((_dialog.YesText, () => _dialog.Submit(true), true)) },
     };
 }
 

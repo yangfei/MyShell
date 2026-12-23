@@ -228,4 +228,122 @@ public sealed class TerminalSessionTests
 
         Assert.Equal("ok", Row(session, 0));
     }
+
+    [Fact]
+    public void 发送中断信号发送的是_Ctrl_C_字符()
+    {
+        var session = New();
+        var sent = new List<byte>();
+        session.Sender = new Recorder(sent);
+
+        session.SendBreak();
+
+        Assert.Equal(new byte[] { 0x03 }, sent.ToArray());
+
+        // 没有连接时调用也不出错
+        var silent = New();
+        silent.SendBreak();
+    }
+
+    // ------------------------------------------------------------ 查找
+
+    [Fact]
+    public void 查找整个缓冲区_含回滚区_当前匹配从视口顶部开始()
+    {
+        var session = New(rows: 2);
+        Feed(session, "alpha beta\r\nalpha\r\nalpha gamma");   // 第一行进回滚区，屏幕上是后两行
+
+        Assert.Equal(3, session.Search("alpha"));
+        Assert.Equal((2, 3), session.SearchState);             // 视口里第一个匹配是第 2 个
+        Assert.Equal(new SearchRange(0, 5, true), session.SearchRanges(1)[0]);
+        Assert.Equal(new SearchRange(0, 5, false), session.SearchRanges(0)[0]);
+        Assert.Equal(new SearchRange(0, 5, false), session.SearchRanges(2)[0]);
+        Assert.Empty(session.SearchRanges(3));
+        Assert.Equal("alpha", session.SearchText);
+    }
+
+    [Fact]
+    public void 下一个_上一个_到两端绕回_并把视口滚到匹配处()
+    {
+        var session = New(rows: 2);
+        Feed(session, "alpha beta\r\nalpha\r\nalpha gamma");
+        session.Search("alpha");                               // 当前是第 2 个（第 1 行）
+
+        Assert.Equal(2, session.SearchNext(1));
+        Assert.Equal(0, session.SearchNext(1));                // 绕回第 0 行的匹配，视口滚过去
+        Assert.True(session.IsScrolledBack);
+        lock (session.Sync) Assert.Equal(0, session.Terminal.Buffer.ViewportY);
+        Assert.Equal(2, session.SearchNext(-1));
+        Assert.Equal(1, session.SearchNext(-1));
+    }
+
+    [Fact]
+    public void 区分大小写_全字匹配_正则表达式()
+    {
+        var session = New(rows: 4);
+        Feed(session, "Foo foo foobar FOO\r\n中文匹配 test");
+
+        Assert.Equal(4, session.Search("foo"));
+        Assert.Equal(2, session.Search("foo", caseSensitive: true));
+        Assert.Equal(1, session.Search("foo", caseSensitive: true, wholeWord: true));
+        Assert.Equal(2, session.Search(@"f\w+", caseSensitive: true, useRegex: true));
+        Assert.Equal(0, session.Search("("));                       // 当普通文字找，找不到
+        Assert.Null(session.SearchError);
+        Assert.Equal(0, session.Search("(", useRegex: true));       // 正则写法有误
+        Assert.NotNull(session.SearchError);
+        Assert.Equal((0, 0), session.SearchState);
+
+        session.ClearSearch();
+        Assert.Null(session.SearchError);
+        Assert.Equal("", session.SearchText);
+        Assert.Equal((0, 0), session.SearchState);
+        Assert.Empty(session.SearchRanges(0));
+    }
+
+    [Fact]
+    public void 新输出送进来之后_匹配按新内容重算()
+    {
+        var session = New(rows: 3);
+        Feed(session, "hello\r\n");
+        Assert.Equal(1, session.Search("hello"));
+        Assert.Equal((1, 1), session.SearchState);
+
+        Feed(session, "hello again\r\n");
+
+        Assert.Equal((1, 2), session.SearchState);
+        Assert.Equal(new SearchRange(0, 5, false), session.SearchRanges(1)[0]);
+    }
+
+    [Fact]
+    public void 查找时宽字符按列算_不是按字符个数()
+    {
+        var session = New(rows: 2);
+        Feed(session, "中文 abc 中文");
+
+        // 「中文」占 4 列：第一个在列 0..4，第二个在列 9..13（a b c 与空格各占一列）
+        Assert.Equal(2, session.Search("中文"));
+        Assert.Equal(new SearchRange(0, 4, true), session.SearchRanges(0)[0]);
+        Assert.Equal(new SearchRange(9, 13, false), session.SearchRanges(0)[1]);
+    }
+
+    // ------------------------------------------------------------ 日志
+
+    [Fact]
+    public void 会话日志_开始停止_记录远端输出()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "myshell-session-log-" + Guid.NewGuid().ToString("N") + ".log");
+        try
+        {
+            var session = New();
+            Assert.Null(session.LogFilePath);
+            session.StartLogging(path, append: false);
+            Assert.Equal(Path.GetFullPath(path), session.LogFilePath);
+            Feed(session, "\x1b[32mok\x1b[0m\r\n");
+            session.StopLogging();
+            Assert.Null(session.LogFilePath);
+            Feed(session, "after stop\r\n");
+            Assert.Equal("ok\r\n", File.ReadAllText(path));
+        }
+        finally { File.Delete(path); }
+    }
 }

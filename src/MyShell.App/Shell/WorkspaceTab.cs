@@ -1,4 +1,5 @@
 using AwAUI.UI;
+using MyShell.App.Files;
 using MyShell.Core.Sessions;
 
 namespace MyShell.App.Shell;
@@ -10,6 +11,8 @@ public enum TabKind
     Terminal,
     /// <summary>文件传输。</summary>
     Files,
+    /// <summary>远程桌面（RDP）：界面显示状态与打开 / 重新连接 / 关闭按钮，远程桌面在独立的宿主窗口里。</summary>
+    Rdp,
 }
 
 /// <summary>
@@ -20,7 +23,7 @@ public sealed class WorkspaceTab
 {
     WorkspaceTab() { }
 
-    public static WorkspaceTab Terminal(SessionEntry entry, TerminalConnection connection)
+    public static WorkspaceTab Terminal(SessionEntry entry, ITerminalConnectionHost connection)
     {
         var tab = new WorkspaceTab { Kind = TabKind.Terminal, Entry = entry, Connection = connection };
         tab.Title.Value = entry.Name;
@@ -28,6 +31,47 @@ public sealed class WorkspaceTab
         tab.State.Value = connection.State;
         return tab;
     }
+
+    /// <summary>
+    /// 为一个终端标签打开文件标签：远端会话来源就是 <paramref name="source"/>（复用它的连接与条目），
+    /// 浏览器状态（左本地、右远端两个面板）放在 <see cref="FilesState"/> 里。
+    /// </summary>
+    public static WorkspaceTab Files(WorkspaceTab source, FilesTabState files)
+    {
+        files.SourceTab = source;
+        var tab = new WorkspaceTab { Kind = TabKind.Files, Entry = source.Entry, SourceTab = source, FilesState = files };
+        string name = source.Entry.Name.Length > 0 ? source.Entry.Name : source.SessionName.Value;
+        tab.Title.Value = FileTabTitle(name);
+        tab.SessionName.Value = name;
+        tab.State.Value = ConnectionState.Connected;
+        return tab;
+    }
+
+    /// <summary>为独立的 FTP / FTPS 会话打开文件标签（没有对应的终端标签，也没有复用的安全外壳协议连接）。</summary>
+    public static WorkspaceTab Files(SessionEntry entry, FilesTabState files)
+    {
+        var tab = new WorkspaceTab { Kind = TabKind.Files, Entry = entry, FilesState = files };
+        string name = entry.Name.Length > 0 ? entry.Name : entry.Host;
+        tab.Title.Value = FileTabTitle(name);
+        tab.SessionName.Value = name;
+        tab.State.Value = ConnectionState.Connected;
+        return tab;
+    }
+
+    /// <summary>为远程桌面（RDP）会话打开标签：里面显示状态与按钮，远程桌面在独立的 MyShell.RdpHost 窗口里打开。</summary>
+    public static WorkspaceTab Rdp(SessionEntry entry, RdpTabState state)
+    {
+        var tab = new WorkspaceTab { Kind = TabKind.Rdp, Entry = entry, RdpState = state };
+        state.Tab = tab;
+        string name = entry.Name.Length > 0 ? entry.Name : entry.Host;
+        tab.Title.Value = name;
+        tab.SessionName.Value = name;
+        tab.State.Value = ConnectionState.Idle;
+        return tab;
+    }
+
+    /// <summary>文件标签的标题：会话名 + 「 - 文件传输」。</summary>
+    public static string FileTabTitle(string sessionName) => $"{sessionName} - 文件传输";
 
     public string Id { get; } = SessionEntry.NewId();
 
@@ -60,7 +104,23 @@ public sealed class WorkspaceTab
     /// <summary>请求把键盘焦点放进这个标签的终端；每次加一。</summary>
     public State<int> FocusRequest { get; } = new(0);
 
-    public TerminalConnection? Connection { get; set; }
+    /// <summary>请求在这个标签里打开查找栏（Ctrl+Shift+F）；每次加一。</summary>
+    public State<int> FindRequest { get; } = new(0);
+
+    /// <summary>请求打开这个标签的撰写栏并把焦点放进去（Alt+I）；每次加一。</summary>
+    public State<int> ComposeRequest { get; } = new(0);
+
+    /// <summary>这个标签的终端连接（安全外壳协议连接或本地终端）。文件标签没有终端连接，为空。</summary>
+    public ITerminalConnectionHost? Connection { get; set; }
+
+    /// <summary>文件标签对应的终端标签（复用的是它的连接）；终端标签为空，独立连接的文件标签也为空。</summary>
+    public WorkspaceTab? SourceTab { get; set; }
+
+    /// <summary>文件标签的浏览器状态（左本地、右远端两个面板）；关标签时释放，包括关掉文件传输通道。</summary>
+    public FilesTabState? FilesState { get; set; }
+
+    /// <summary>RDP 标签的宿主进程状态；关标签时释放（会关掉远程桌面窗口）。</summary>
+    public RdpTabState? RdpState { get; set; }
 
     /// <summary>连上过至少一次。之后断了只在终端顶上压一条横幅，不整屏盖住。</summary>
     public bool HasEverConnected { get; set; }
