@@ -11,7 +11,7 @@
     <PackageVersion Include="AwAUI.Icons.Lucide" Version="0.3.8" />
 
     <!-- 终端仿真引擎（引入源码）的基础依赖 -->
-    <PackageVersion Include="NStack.Core" Version="0.12.0" />
+    <PackageVersion Include="NStack.Core" Version="0.17.1" />
 
     <!-- 协议与传输 -->
     <PackageVersion Include="SSH.NET" Version="2026.0.1" />
