@@ -211,7 +211,7 @@ public class NetsarangImporterTests
     }
 
     [Fact]
-    public void 没有_字节序标记的_UTF16_UTF8_和系统代码页都读得出来()
+    public void 没有_字节序标记的_UTF16_和_UTF8_读得出来()
     {
         using var scratch = new Scratch();
         var importer = new NetsarangImporter(Options());
@@ -222,12 +222,23 @@ public class NetsarangImporterTests
         File.WriteAllBytes(utf16, new UnicodeEncoding(false, false).GetBytes(Body));
         string utf8 = scratch.File("b.xsh");
         File.WriteAllText(utf8, Body, new UTF8Encoding(false));
-        string gbk = scratch.File("c.xsh");
-        File.WriteAllBytes(gbk, Encoding.GetEncoding(936).GetBytes("[CONNECTION]\r\nHost=10.0.0.5\r\nProtocol=SSH\r\nDescription=描述·机器\r\n[CONNECTION:AUTHENTICATION]\r\nUserName=dave\r\nMethod=0\r\n".Replace("·", "-")));
 
         Assert.Equal(expected, importer.ImportFile(utf16, "", "a.xsh")!.Entry.Note);
         Assert.Equal(expected, importer.ImportFile(utf8, "", "b.xsh")!.Entry.Note);
-        Assert.Equal("描述-机器", importer.ImportFile(gbk, "", "c.xsh")!.Entry.Note);
+    }
+
+    [Fact]
+    public void 没有_字节序标记的系统代码页会话文件读得出来()
+    {
+        // 解码兜底用的是系统代码页（中文 Windows 是 GBK 936），英文系统的 CI 上无法复现这个编码，跳过。
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        Assert.SkipWhen(Encoding.GetEncoding(0).CodePage != 936, "当前系统的代码页不是 GBK（936），无法验证系统代码页兜底");
+
+        using var scratch = new Scratch();
+        string gbk = scratch.File("c.xsh");
+        File.WriteAllBytes(gbk, Encoding.GetEncoding(936).GetBytes("[CONNECTION]\r\nHost=10.0.0.5\r\nProtocol=SSH\r\nDescription=描述-机器\r\n[CONNECTION:AUTHENTICATION]\r\nUserName=dave\r\nMethod=0\r\n"));
+
+        Assert.Equal("描述-机器", new NetsarangImporter(Options()).ImportFile(gbk, "", "c.xsh")!.Entry.Note);
     }
 
     [Fact]
