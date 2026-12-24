@@ -65,6 +65,13 @@ public static class ShellStyles
         }
         .sh-menubar .aw-menu { gap: 0; }
         .sh-menubar .aw-menu-item { min-height: 20px; padding: 1px 9px; border-radius: 2px; }
+        .sh-menubar-item {
+          height: 20px; padding: 0 9px;
+          display: flex; flex-direction: row; align-items: center;
+          border-radius: 2px; color: #1b1b1b; white-space: nowrap;
+        }
+        .sh-menubar-item:hover { background: #e5f3ff; }
+        .sh-menubar-item.is-open { background: #cce8ff; box-shadow: inset 0 0 0 1px #99d1ff; }
         /* Xshell 的菜单栏标题后面没有小三角（只有下拉菜单里的子菜单才有） */
         .sh-menubar [part="indicator"][data-indicator="chevron"] { display: none; }
         /* 菜单栏上的标题：指到它是浅蓝，展开着的是深一点的蓝加一圈边（与 Xshell 一致） */
@@ -93,6 +100,8 @@ public static class ShellStyles
         .sh-toolbutton.is-on { background: var(--sh-accent-soft); color: var(--sh-accent); }
         .sh-toolbutton.is-disabled { color: #b0b0b0; background: transparent; }
         .sh-toolsplit { display: flex; flex-direction: row; align-items: center; }
+        .sh-toolsplit.is-unified:hover .sh-toolbutton { background: #e2e2e2; }
+        .sh-toolsplit.is-unified:hover .sh-toolbutton.is-disabled { background: transparent; }
         .sh-toolarrow { width: 13px; height: 25px; color: #333333; }
         .sh-toolglyph { font-size: 14px; line-height: 18px; font-weight: 400; letter-spacing: -0.4px; color: #222222; }
         .sh-tool-separator { width: 1px; height: 17px; margin: 0 4px; background: #c9c9c9; }
@@ -120,12 +129,45 @@ public static class ShellStyles
           display: flex; align-items: center; padding: 0;
         }
         .sh-address-icon { color: #8a8a8a; margin-right: 4px; }
+        .sh-address-entry {
+          flex: 0 0 auto; width: 24px; height: 25px;
+          display: flex; align-items: center; justify-content: center;
+          background: #ffffff; color: #555555;
+        }
+        .sh-address-entry:hover { background: #eeeeee; }
         .sh-address-drop {
           width: 24px; height: 25px;
           display: flex; align-items: center; justify-content: center;
           color: #555555;
         }
         .sh-address-drop:hover { background: #eeeeee; }
+
+        /* 链接栏：地址栏下面的一行，左边加号添加入口，右边是已有链接 */
+        .sh-linkbar {
+          height: 25px; padding: 0 6px;
+          display: flex; flex-direction: row; align-items: center; gap: 4px;
+          background: #f7f9fc; border-bottom: 1px solid #e3e8ee;
+        }
+        .sh-link-add {
+          flex: 0 0 auto; width: 20px; height: 20px;
+          display: flex; align-items: center; justify-content: center;
+          border: 1px solid #c4d3e2; border-radius: 10px;
+          background: #ffffff; color: #2f5d8a; cursor: pointer;
+        }
+        .sh-link-add:hover { background: #e6f1fb; }
+        .sh-link-chip {
+          flex: 0 1 auto; min-width: 0; height: 20px; padding: 0 2px 0 6px;
+          display: flex; flex-direction: row; align-items: center; gap: 3px;
+          border: 1px solid #c9d6e2; border-radius: 10px;
+          background: #ffffff; color: #1f3b57; font-size: 12px; cursor: pointer;
+        }
+        .sh-link-chip:hover { background: #eaf3fc; }
+        .sh-link-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+        .sh-link-remove {
+          width: 15px; height: 15px; border-radius: 8px;
+          display: flex; align-items: center; justify-content: center; color: #6a7a8a;
+        }
+        .sh-link-remove:hover { background: #d6e6f4; color: #b10e1e; }
 
         /* 提示条：地址栏下面那行灰底文字 */
         .sh-hintbar {
@@ -239,7 +281,7 @@ public static class ShellStyles
           display: flex; flex-direction: row; align-items: center;
           white-space: nowrap;
         }
-        .sh-dropdown-row:hover { background: #cce8ff; }
+        .sh-dropdown-row:hover, .sh-dropdown-row.is-active { background: #cce8ff; }
         .sh-dropdown-row.is-disabled { color: #9d9d9d; }
         .sh-dropdown-row.is-disabled:hover { background: transparent; }
         .sh-dropdown-check { position: absolute; left: 8px; width: 13px; height: 13px; color: #1b1b1b; }
@@ -247,6 +289,9 @@ public static class ShellStyles
         .sh-dropdown-arrow { margin-left: auto; padding-left: 12px; color: #333333; }
         .sh-dropdown-separator { height: 1px; margin: 3px 6px; background: #d7d7d7; }
         .sh-dropdown.sh-submenu { position: absolute; left: 100%; top: -4px; z-index: 942; }
+        .sh-menu-surface { outline: none; }
+        .sh-contextmenu.sh-menu-surface { position: fixed; }
+        .sh-contextmenu .sh-dropdown-separator { height: 1px; margin: 3px 6px; background: #d7d7d7; }
         .sh-fontpopup {
           flex-direction: row; align-items: center; gap: 6px;
           padding: 7px 8px; background: #f0f0f0;
@@ -411,6 +456,25 @@ public static class ShellStyles
         .sh-tabmanager-name { flex: 1 1 auto; min-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #555; }
         .sh-tabmanager-state { flex: 0 0 auto; color: #128a2e; white-space: nowrap; }
         .sh-tabmanager-row.is-active .sh-tabmanager-state { color: #0d3d6e; }
+
+                /* ---------- 会话选择对话框 */
+        .sh-chooser { width: 560px; max-width: calc(100vw - 64px); }
+        .sh-chooser-search { width: 100%; }
+        .sh-chooser-list {
+          display: flex; flex-direction: column;
+          max-height: 360px; overflow: auto;
+          border: 1px solid #d0d0d0; border-radius: 2px; background: #ffffff;
+        }
+        .sh-chooser-row {
+          display: flex; flex-direction: row; align-items: center; gap: 8px;
+          padding: 5px 8px; cursor: pointer;
+        }
+        .sh-chooser-row:hover { background: #eef6fd; }
+        .sh-chooser-row.is-selected { background: #cce8ff; }
+        .sh-chooser-icon { flex: 0 0 auto; color: #5b7a99; }
+        .sh-chooser-name { flex: 0 1 220px; min-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .sh-chooser-detail { flex: 1 1 auto; min-width: 0; color: #666666; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .sh-chooser-empty { padding: 12px 10px; color: #8a8a8a; }
 
         /* ---------- 对话框 */
         .aw-dialog-content {
@@ -668,6 +732,11 @@ public static class ShellStyles
           display: flex; flex-direction: column;
           background: #ffffff;
         }
+        .sh-files-pane.is-active { box-shadow: inset 0 0 0 1px #9cc8ee; }
+        .sh-files-pane-head.is-active { background: #dcebf8; }
+        .sh-files-pathhost { flex: 1 1 auto; min-width: 0; display: flex; }
+        .sh-files-list:focus { outline: none; }
+        .sh-files-row.is-selected { background: #cce4f8; }
         .sh-files-pane-head {
           flex: 0 0 auto; height: 26px; padding: 0 8px;
           display: flex; flex-direction: row; align-items: center; gap: 5px;
@@ -687,6 +756,7 @@ public static class ShellStyles
           width: auto; flex: 0 0 auto; padding: 0 7px;
           white-space: nowrap; font-size: 12px; color: #1f3b57;
         }
+        .sh-files-toolbar .sh-files-pathhost .aw-textbox { width: 100%; }
         .sh-files-toolbar .sh-toolbutton.sh-files-bookmark-add { color: #b07d00; }
         .sh-files-path { flex: 1 1 auto; min-width: 0; height: 22px; margin-left: 2px; }
         .sh-files-bookmarks {
@@ -790,6 +860,7 @@ public static class ShellStyles
           flex: 0 1 auto; min-width: 0;
           color: #5b6b7b; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
         }
+        .sh-transfer-summary.is-bad { color: var(--sh-bad); }
         .sh-transfer-clear { min-height: 20px; height: 20px; padding: 0 8px; font-size: 12px; }
         .sh-transfer-list {
           flex: 0 0 auto; max-height: 150px; overflow: auto;

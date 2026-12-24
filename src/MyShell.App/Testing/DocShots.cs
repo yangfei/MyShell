@@ -154,6 +154,11 @@ public sealed class DocShots
         await Task.Delay(300);
         await _workspace.ToUi();
         Feed(webTab, WideScreen());
+        // 模拟命令行通过 OSC 7 报告根目录，截图时不出现「未取得终端当前目录」的提示条
+        webTab.Connection?.Session.Feed(Encoding.UTF8.GetBytes(Esc + "]7;file://web-01/" + Esc + "\\"));
+        await Task.Delay(150);
+        await _workspace.ToUi();
+        _workspace.Notice.Value = null;
         _workspace.RunCommand(ShellCommands.NewFileTransfer);
         if (!await Until(() => _workspace.ActiveTab is { Kind: TabKind.Files }, 8000, "等文件标签打开")) return;
         WorkspaceTab filesTab = _workspace.ActiveTab!;
@@ -164,7 +169,7 @@ public sealed class DocShots
         // 传一个文件上去，传输队列里有记录
         if (files.Local.Navigator.Entries.FirstOrDefault(entry => entry.Name.EndsWith(".sh", StringComparison.Ordinal)) is { } script)
         {
-            files.Upload(script);
+            _ = files.UploadAsync(script);
             await Until(() => files.Transfer.Tasks.Value.Any(task => task.Status == TransferStatus.Done), 10000, "等上传完成");
         }
         files.Local.Select("部署文档.md");

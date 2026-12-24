@@ -9,6 +9,7 @@ using AwAUI.Imaging;
 using AwAUI.Platform;
 using AwAUI.UI;
 using MyShell.App.Dialogs;
+using MyShell.App.Files;
 using MyShell.App.Sessions;
 using MyShell.App.Shell;
 using MyShell.App.TerminalUi;
@@ -92,6 +93,10 @@ public sealed class UiProbe
         await Ui();
         Shot("01-welcome");
         Add("空工作区：没有标签时显示欢迎页", _workspace.ActiveTab is null, _root.FocusManager.FocusedElement is null ? "键盘焦点为空" : "键盘焦点在窗口里");
+        Check("空工作区里新建终端和新建文件传输按钮灰显（没有会话时可执行状态同步）",
+            Find(e => e.HasClass("sh-toolbutton") && (e.GetAttribute("title") ?? "").StartsWith("新建终端", StringComparison.Ordinal)) is { } noTabTerminal && noTabTerminal.HasClass("is-disabled")
+            && Find(e => e.HasClass("sh-toolbutton") && (e.GetAttribute("title") ?? "").StartsWith("新建文件传输", StringComparison.Ordinal)) is { } noTabFiles && noTabFiles.HasClass("is-disabled"),
+            "新建终端 / 新建文件传输 灰显");
 
         // 2. 会话管理器里有东西
         var first = new SessionEntry { Name = "演示-密码登录", Host = "127.0.0.1", Port = Program.ProbePort, UserName = "tester", Folder = "演示", Note = "界面探针用" };
@@ -257,7 +262,7 @@ public sealed class UiProbe
             && Find(e => e.TextContent.Contains("本地端口(P)")) is not null
             && Find(e => e.TextContent.Contains("添加临时端口转发")) is not null,
             "转发列表与添加表单");
-        var closeTunnels = Find(e => (e.Role == Role.Button || e.HasClass("aw-button")) && e.IsVisible && e.TextContent.Trim() == "关闭");
+        var closeTunnels = FindButton("关闭");
         if (closeTunnels is not null) _root.Input.DispatchClick(closeTunnels);
         if (!await Until(() => _workspace.Dialogs.Current.Peek() is null, 3000, "等隧道对话框关掉")) return;
         await Task.Delay(200);
@@ -329,16 +334,16 @@ public sealed class UiProbe
             && localButtons.Any(b => b.GetAttribute("title") == "后退") && localButtons.Any(b => b.GetAttribute("title") == "前进")
             && localButtons.Any(b => b.GetAttribute("title") == "上级目录") && localButtons.Any(b => b.GetAttribute("title") == "刷新"),
             $"本地路径「{localPath}」（{localRows.Count} 项），远端路径「{remotePath}」，每栏 {localButtons.Count} / {remoteButtons.Count} 个按钮");
-        var filesStatus = Find(e => e.HasClass("sh-files-statusbar"));
-        Check("文件状态栏显示两边的当前路径",
-            filesStatus is not null && filesStatus.TextContent.Contains(localPath) && filesStatus.TextContent.Contains("远端：/"),
-            filesStatus?.TextContent.Trim() ?? "没找到文件状态栏");
+        Check("文件页不再重复显示路径页脚和文件状态栏（路径只在输入框里完整可编辑）",
+            Find(e => e.HasClass("sh-files-statusbar")) is null,
+            "没有重复的文件状态栏");
         Check("标签栏出现文件标签，标题用「会话名 - 文件传输」",
             Find(e => e.HasClass("sh-tab") && e.TextContent.Contains(first.Name) && e.TextContent.Contains("文件传输")) is not null,
             filesTab.Title.Value);
-        Check("主窗口状态栏对文件标签显示会话信息和两边路径（没有终端光标）",
-            Find(e => e.HasClass("sh-statusbar") && e.TextContent.Contains("文件传输") && e.TextContent.Contains("远端：/")) is not null,
-            "状态栏");
+        Check("主窗口状态栏对文件标签显示主机、账户和会话信息（没有终端光标）",
+            Find(e => e.HasClass("sh-statusbar") && e.TextContent.Contains("文件传输") && e.TextContent.Contains("tester")
+                && e.TextContent.Contains("127.0.0.1")) is not null,
+            Find(e => e.HasClass("sh-statusbar"))?.TextContent.Trim() ?? "没找到状态栏");
 
         // 单击选中一项
         var fileRow = remoteRows.FirstOrDefault(r => RowName(r) == "file0.txt");
@@ -349,6 +354,9 @@ public sealed class UiProbe
         Check("单击列表项选中它（选中状态）",
             Find(e => e.HasClass("sh-files-row") && e.HasClass("is-selected") && e.TextContent.Contains("file0.txt")) is not null,
             "选中的是 " + (files.Remote.SelectedName ?? "（无）"));
+        Check("状态栏显示当前选中的文件与所在栏",
+            Find(e => e.HasClass("sh-statusbar") && e.TextContent.Contains("已选：file0.txt") && e.TextContent.Contains("远端")) is not null,
+            Find(e => e.HasClass("sh-statusbar"))?.TextContent.Trim() ?? "没找到状态栏");
         Shot("05f-file-tab");
 
         // 双击文件夹进入
@@ -427,10 +435,13 @@ public sealed class UiProbe
         _root.Input.DispatchClick(transferLocalRow);
         if (!await Until(() => files.Local.SelectedName == uploadName, 3000, "等本地测试文件被选中")) return;
         await Ui();
-        Check("本地选中文件后「上传 →」按钮可用",
-            LocalPaneNow() is { } localPaneNow
-            && Find(localPaneNow, e => e.HasClass("sh-toolbutton") && e.TextContent.Contains("上传") && !e.HasClass("is-disabled")) is not null,
-            "本地一栏的「上传 →」按钮已启用");
+        Element? FileBarButton(string titlePrefix) => Find(e => e.HasClass("sh-toolbutton")
+            && (e.GetAttribute("title") ?? "").StartsWith(titlePrefix, StringComparison.Ordinal));
+        Check("本地选中文件后工具栏「向右传输」按钮可用，悬停提示显示来源和目标目录",
+            FileBarButton("向右传输") is { } rightTip && !rightTip.HasClass("is-disabled")
+            && (rightTip.GetAttribute("title") ?? "").Contains(uploadName, StringComparison.Ordinal)
+            && (rightTip.GetAttribute("title") ?? "").Contains("→", StringComparison.Ordinal),
+            FileBarButton("向右传输")?.GetAttribute("title") ?? "没找到向右传输按钮");
 
         // 右键菜单里有「传输」
         var menuRow = LocalPaneNow() is { } menuPane
@@ -451,10 +462,9 @@ public sealed class UiProbe
             if (!await Until(() => Find(e => e.HasClass("sh-context-backdrop")) is null, 3000, "等文件右键菜单关掉")) return;
         }
 
-        // 点「上传 →」：经传输队列上传到测试服务端 SFTP 根目录
-        var uploadButton = LocalPaneNow() is { } uploadPane
-            ? Find(uploadPane, e => e.HasClass("sh-toolbutton") && e.TextContent.Contains("上传")) : null;
-        if (uploadButton is null) { Add("本地一栏的「上传 →」按钮", false, "没找到"); return; }
+        // 点工具栏「向右传输」：经传输队列上传到测试服务端 SFTP 根目录
+        var uploadButton = FileBarButton("向右传输");
+        if (uploadButton is null) { Add("文件工具栏的「向右传输」按钮", false, "没找到"); return; }
         _root.Input.DispatchClick(uploadButton);
         if (!await Until(() => files.Transfer.Tasks.Value.Any(task => task.Direction == TransferDirection.Upload
                 && task.RemotePath == "/" + uploadName && task.Status == TransferStatus.Done)
@@ -513,19 +523,19 @@ public sealed class UiProbe
         _root.Input.DispatchClick(remoteUploadRow);
         if (!await Until(() => files.Remote.SelectedName == uploadName, 3000, "等远端上传文件被选中")) return;
         await Ui();
-        Check("远端选中文件后「← 下载」按钮可用",
-            RemotePaneNow() is { } remoteBtnPane
-            && Find(remoteBtnPane, e => e.HasClass("sh-toolbutton") && e.TextContent.Contains("下载") && !e.HasClass("is-disabled")) is not null,
-            "远端一栏的「← 下载」按钮已启用");
-        var downloadButton = RemotePaneNow() is { } downloadPane
-            ? Find(downloadPane, e => e.HasClass("sh-toolbutton") && e.TextContent.Contains("下载")) : null;
-        if (downloadButton is null) { Add("远端一栏的「← 下载」按钮", false, "没找到"); return; }
+        Check("远端选中文件后工具栏「向左传输」按钮可用，悬停提示显示来源和目标目录",
+            FileBarButton("向左传输") is { } leftTip && !leftTip.HasClass("is-disabled")
+            && (leftTip.GetAttribute("title") ?? "").Contains(uploadName, StringComparison.Ordinal)
+            && (leftTip.GetAttribute("title") ?? "").Contains("→", StringComparison.Ordinal),
+            FileBarButton("向左传输")?.GetAttribute("title") ?? "没找到向左传输按钮");
+        var downloadButton = FileBarButton("向左传输");
+        if (downloadButton is null) { Add("文件工具栏的「向左传输」按钮", false, "没找到"); return; }
         _root.Input.DispatchClick(downloadButton);
         if (!await Until(() => files.Transfer.Tasks.Value.Any(task => task.Direction == TransferDirection.Download
                 && task.Status == TransferStatus.Done), 10000, "等下载任务完成")) return;
         TransferTask? downloadTask = files.Transfer.Tasks.Value.FirstOrDefault(task => task.Direction == TransferDirection.Download);
         byte[] downloadedBytes = File.Exists(localUpload) ? File.ReadAllBytes(localUpload) : [];
-        Check("「← 下载」把远端文件下载回本地当前目录，内容与上传的一致",
+        Check("「向左传输」把远端文件下载回本地当前目录，内容与上传的一致",
             downloadTask is { Status: TransferStatus.Done }
             && string.Equals(downloadTask.LocalPath, localUpload, StringComparison.OrdinalIgnoreCase)
             && downloadedBytes.AsSpan().SequenceEqual(uploadBytes),
@@ -555,6 +565,28 @@ public sealed class UiProbe
         string retryId = files.Transfer.EnqueueUpload(files.TransferChannel!, retryLocal, "/" + retryName);
         if (!await Until(() => files.Transfer.Tasks.Value.Any(task => task.Id == retryId && task.Status == TransferStatus.Failed)
             && Find(e => e.HasClass("sh-transfer-row") && e.TextContent.Contains(retryName) && e.TextContent.Contains("失败")) is not null, 10000, "等不存在的本地文件上传失败")) return;
+        Check("传输队列摘要显示失败数",
+            Find(e => e.HasClass("sh-transfer-summary") && e.TextContent.Contains("失败 1 项")) is not null,
+            Find(e => e.HasClass("sh-transfer-summary"))?.TextContent.Trim() ?? "没找到摘要");
+        // 折叠后也能看出异常
+        var failHead = Find(e => e.HasClass("sh-transfer-head"));
+        if (failHead is not null) _root.Input.DispatchClick(failHead);
+        if (!await Until(() => !files.Transfer.Expanded.Value && Find(e => e.HasClass("sh-transfer-panel") && e.HasClass("is-collapsed")) is not null, 3000, "等折叠传输队列")) return;
+        Check("传输队列折叠后摘要仍显示失败数",
+            Find(e => e.HasClass("sh-transfer-summary") && e.TextContent.Contains("失败 1 项")) is not null,
+            "折叠状态下的摘要");
+        if (Find(e => e.HasClass("sh-transfer-head")) is { } failHeadAgain) _root.Input.DispatchClick(failHeadAgain);
+        if (!await Until(() => files.Transfer.Expanded.Value, 3000, "等展开传输队列")) return;
+        // 「清空已完成」只移除完成项，失败记录留下来继续重试
+        var clearKeepingFailed = Find(e => e.HasClass("sh-transfer-clear"));
+        if (clearKeepingFailed is null) { Add("清空已完成按钮（保留失败）", false, "没找到"); return; }
+        _root.Input.DispatchClick(clearKeepingFailed);
+        if (!await Until(() => files.Transfer.Tasks.Value.Count == 1 && files.Transfer.Tasks.Value[0].Id == retryId
+            && files.Transfer.Tasks.Value[0].Status == TransferStatus.Failed
+            && Find(e => e.HasClass("sh-transfer-row") && e.TextContent.Contains(retryName)) is not null, 3000, "等清空已完成保留失败任务")) return;
+        Check("「清空已完成」只移除完成项，失败记录仍能定位和重试",
+            files.Transfer.Tasks.Value.Count == 1 && Find(e => e.HasClass("sh-transfer-retry")) is not null,
+            "队列里只剩失败的那一项");
         File.WriteAllText(retryLocal, "重试后上传的内容", new UTF8Encoding(false));
         await Ui();
         var retryRow = Find(e => e.HasClass("sh-transfer-row") && e.TextContent.Contains(retryName));
@@ -653,13 +685,15 @@ public sealed class UiProbe
         Pointer(RawPointerEventType.Up, PointerButtons.Right, permissionX, permissionY);
         if (!await Until(() => _workspace.ContextMenu.Peek() is not null && Find(e => e.HasClass("sh-contextmenu")) is not null, 3000, "等远端文件右键菜单")) return;
         await Ui();
-        var remoteFileMenu = _workspace.ContextMenu.Peek()!.Items.Where(item => !item.IsSeparator).Select(item => item.Header).ToList();
+        var remoteFileMenuItems = _workspace.ContextMenu.Peek()!.Items.Where(item => !item.IsSeparator).ToList();
+        var remoteFileMenu = remoteFileMenuItems.Select(item => item.Header).ToList();
         Check("远端文件右键菜单有下载、用记事本编辑、上传已修改的文件、权限",
             remoteFileMenu.Any(header => header.Contains("传输", StringComparison.Ordinal))
             && remoteFileMenu.Any(header => header.Contains("用记事本编辑", StringComparison.Ordinal))
             && remoteFileMenu.Any(header => header.Contains("上传已修改的文件", StringComparison.Ordinal))
-            && remoteFileMenu.Any(header => header.Contains("权限", StringComparison.Ordinal)),
-            string.Join("、", remoteFileMenu));
+            && remoteFileMenu.Any(header => header.Contains("权限", StringComparison.Ordinal))
+            && remoteFileMenuItems.First(item => item.Header.Contains("上传已修改的文件", StringComparison.Ordinal)).IsEnabled == false,
+            string.Join("、", remoteFileMenu) + "（没有可回传副本时「上传已修改的文件」禁用）");
         var permissionsItem = Find(e => e.Role == Role.MenuItem && e.IsVisible && e.TextContent.Contains("权限(P)…"));
         if (permissionsItem is null) { Add("右键菜单里的「权限(P)…」", false, "没找到"); return; }
         _root.Input.DispatchClick(permissionsItem);
@@ -687,6 +721,235 @@ public sealed class UiProbe
         await Ui();
         Check("权限对话框点取消关掉", Find(e => e.HasClass("sh-permissions")) is null && _workspace.Dialogs.Current.Peek() is null, "对话框已关闭");
 
+        // 4g2. 文件页的菜单、工具栏、快捷键与右键：按 Xftp 切换；查找只搜文件列表；返回原终端只切焦点
+        Check("文件页菜单按 Xftp 顺序整组切换：文件、编辑、查看、命令、工具、窗口、帮助",
+            _workspace.IsFileMode && MenuBar.CreateMenuTree(_workspace).Select(menu => menu.Header).SequenceEqual(new[] { "文件(F)", "编辑(E)", "查看(V)", "命令(C)", "工具(T)", "窗口(W)", "帮助(H)" }),
+            string.Join("、", MenuBar.CreateMenuTree(_workspace).Select(menu => menu.Header)));
+        var fileBarTitles = FindAll(e => e.HasClass("sh-toolbutton")).Select(e => e.GetAttribute("title") ?? "").ToList();
+        Check("文件页工具栏是 Xftp 的一组：向左/向右传输、红终端、绿文件传输、本地选项卡，没有终端编码/字体/日志",
+            fileBarTitles.Any(t => t.StartsWith("向左传输", StringComparison.Ordinal))
+            && fileBarTitles.Any(t => t.StartsWith("向右传输", StringComparison.Ordinal))
+            && fileBarTitles.Any(t => t.StartsWith("新建终端", StringComparison.Ordinal))
+            && fileBarTitles.Any(t => t.StartsWith("新建文件传输", StringComparison.Ordinal))
+            && fileBarTitles.Contains("本地选项卡")
+            && !fileBarTitles.Contains("编码") && !fileBarTitles.Contains("字体")
+            && !fileBarTitles.Any(t => t.StartsWith("开始记录", StringComparison.Ordinal) || t.StartsWith("停止记录", StringComparison.Ordinal)),
+            "工具栏：" + string.Join(" / ", fileBarTitles));
+
+        // 点击远端 file0.txt，确认焦点在文件列表
+        if (RemotePaneNow() is { } shortcutPane && Find(shortcutPane, e => e.HasClass("sh-files-row") && RowName(e) == "file0.txt") is { } shortcutRow)
+        {
+            _root.Input.DispatchClick(shortcutRow);
+            if (!await Until(() => files.Remote.SelectedName == "file0.txt", 3000, "等文件行被选中")) return;
+        }
+        await Ui();
+        Press("down");
+        if (!await Until(() => files.Remote.SelectedName == "file1.txt", 3000, "等方向键向下选中下一个文件")) return;
+        Press("up");
+        if (!await Until(() => files.Remote.SelectedName == "file0.txt", 3000, "等方向键向上选回上一个文件")) return;
+        Check("文件列表方向键在当前栏选中行之间移动", files.Remote.SelectedName == "file0.txt", "下移 file0 → file1，上移回到 file0");
+        await _workspace.Platform.Clipboard.SetTextAsync("");
+        await Ui();
+        Press("ctrl+shift+f");
+        if (!await Until(() => _workspace.Notice.Value?.Contains("已复制路径", StringComparison.Ordinal) == true, 3000, "等 Ctrl+Shift+F 复制路径")) return;
+        string? filePathClipboard = await _workspace.Platform.Clipboard.GetTextAsync();
+        await Ui();
+        Check("文件页 Ctrl+Shift+F 复制所选路径而不是打开终端查找", filePathClipboard == "/file0.txt" && session.SearchState == (0, 0),
+            $"剪贴板「{filePathClipboard}」，终端查找 {session.SearchState}");
+        Press("ctrl+shift+r");
+        if (!await Until(() => _workspace.Notice.Value?.Contains("已复制文件夹路径", StringComparison.Ordinal) == true, 3000, "等 Ctrl+Shift+R 复制文件夹路径")) return;
+        string? folderPathClipboard = await _workspace.Platform.Clipboard.GetTextAsync();
+        await Ui();
+        Check("文件页 Ctrl+Shift+R 复制当前文件夹路径", folderPathClipboard == "/", $"剪贴板「{folderPathClipboard}」");
+
+        // Ctrl+F：搜索文件列表（不搜背后的终端），Esc 清除并回到文件列表
+        Press("ctrl+f");
+        if (!await Until(() => Find(e => e.HasClass("sh-findbar")) is { } bar && Find(bar, e => e is InputElement) is { } && _root.FocusManager.FocusedElement is InputElement, 3000, "等文件查找栏聚焦")) return;
+        Type("file2");
+        if (!await Until(() => files.Remote.VisibleEntries.Select(entry => entry.Name).SequenceEqual(new[] { "file2.txt" }), 3000, "等文件查找过滤列表")) return;
+        var fileFindBar = Find(e => e.HasClass("sh-findbar"));
+        Check("文件页查找只过滤当前文件列表并显示匹配数（不沿关联关系读取终端查找）",
+            fileFindBar is not null && fileFindBar.TextContent.Contains("1 / 1")
+            && session.SearchState == (0, 0),
+            $"查找栏「{fileFindBar?.TextContent.Trim()}」，终端查找 {session.SearchState}");
+        Press("esc");
+        if (!await Until(() => files.Remote.Filter.Length == 0 && files.Remote.VisibleEntries.Count == 7
+            && _root.FocusManager.FocusedElement is { } focusedList && focusedList.HasClass("sh-files-list"), 3000, "等 Esc 清掉文件查找并回到列表")) return;
+
+        // 查找栏：清除条件与关闭整栏分开；隐藏后查找命令先显示再聚焦；简洁布局里也能退出
+        Press("ctrl+f");
+        if (!await Until(() => _root.FocusManager.FocusedElement is InputElement, 3000, "等文件查找栏再次聚焦")) return;
+        Type("file2");
+        if (!await Until(() => files.Remote.Filter == "file2", 3000, "等过滤词写入")) return;
+        var clearFind = Find(e => e.HasClass("sh-findbar-button") && e.GetAttribute("title") == "清除查找");
+        if (clearFind is null) { Add("查找栏的清除按钮", false, "没找到"); return; }
+        _root.Input.DispatchClick(clearFind);
+        if (!await Until(() => files.Remote.Filter.Length == 0 && Find(e => e.HasClass("sh-findbar")) is not null, 3000, "等清除查找条件")) return;
+        var closeFind = Find(e => e.HasClass("sh-findbar-close"));
+        if (closeFind is null) { Add("查找栏的关闭按钮", false, "没找到"); return; }
+        _root.Input.DispatchClick(closeFind);
+        if (!await Until(() => !_workspace.FindBarVisible.Value && Find(e => e.HasClass("sh-findbar")) is null, 3000, "等关闭整条查找栏")) return;
+        await Task.Delay(150);
+        await Ui();
+        _workspace.RunCommand(ShellCommands.Find);
+        if (!await Until(() => _workspace.FindBarVisible.Value && Find(e => e.HasClass("sh-findbar")) is not null, 3000, "等查找命令重新显示查找栏")) return;
+        await Task.Delay(150);
+        await Ui();
+        Check("查找栏区分清除条件与关闭整栏，隐藏后查找命令先显示再聚焦",
+            _root.FocusManager.FocusedElement is InputElement && Find(e => e.HasClass("sh-findbar")) is { } reopened && Find(reopened, e => e == _root.FocusManager.FocusedElement) is not null,
+            Describe(_root.FocusManager.FocusedElement));
+        _workspace.RunCommand(ShellCommands.SimpleLayout);
+        await Task.Delay(200);
+        await Ui();
+        _workspace.RunCommand(ShellCommands.Find);
+        if (!await Until(() => _workspace.FindBarVisible.Value && Find(e => e.HasClass("sh-findbar")) is not null && _root.FocusManager.FocusedElement is InputElement, 3000, "等简洁布局里显示查找栏")) return;
+        Press("esc");
+        await Task.Delay(150);
+        await Ui();
+        Check("简洁布局模式下也能显示查找栏并退出查找回到文件列表",
+            _workspace.SimpleLayout.Value && files.Remote.Filter.Length == 0 && _root.FocusManager.FocusedElement is not InputElement,
+            Describe(_root.FocusManager.FocusedElement));
+        _workspace.RunCommand(ShellCommands.SimpleLayout);
+        await Task.Delay(200);
+        await Ui();
+
+        // F5 刷新焦点栏；Alt+←/→ 在当前栏后退 / 前进
+        string refreshDir = Path.Combine(Path.GetTempPath(), "myshell-uiprobe-refresh-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(refreshDir);
+        if (!await files.Local.NavigateAsync(refreshDir)) { Add("本地一栏跳到刷新测试目录", false, files.Local.Navigator.Error ?? "打不开"); return; }
+        await Ui();
+        files.SetActiveSide(FileSide.Local);
+        await Ui();
+        File.WriteAllText(Path.Combine(refreshDir, "refreshed-later.txt"), "x");
+        Press("f5");
+        if (!await Until(() => files.Local.Navigator.Entries.Any(entry => entry.Name == "refreshed-later.txt"), 5000, "等 F5 刷新本地列表")) return;
+        Check("文件页 F5 刷新焦点栏（不重连）", files.Local.Navigator.Entries.Any(entry => entry.Name == "refreshed-later.txt"),
+            "新放进目录的文件出现在列表里");
+        files.SetActiveSide(FileSide.Remote);
+        if (!await files.Remote.NavigateAsync("/子目录")) { Add("远端进入子目录", false, files.Remote.Navigator.Error ?? "打不开"); return; }
+        await Ui();
+        Press("alt+left");
+        if (!await Until(() => files.Remote.Navigator.CurrentPath == "/", 3000, "等 Alt+← 在远端栏后退")) return;
+        Press("alt+right");
+        if (!await Until(() => files.Remote.Navigator.CurrentPath == "/子目录", 3000, "等 Alt+→ 在远端栏前进")) return;
+        Check("文件页 Alt+← / Alt+→ 在当前栏后退 / 前进", files.Remote.Navigator.CurrentPath == "/子目录", files.Remote.Navigator.CurrentPath);
+        Press("alt+left");
+        if (!await Until(() => files.Remote.Navigator.CurrentPath == "/", 3000, "等回到根目录")) return;
+
+        // Ctrl+C / Ctrl+V：文件列表复制粘贴（本地到本地）
+        string copySrc = Path.Combine(Path.GetTempPath(), "myshell-uiprobe-copy-src-" + Guid.NewGuid().ToString("N"));
+        string copyDst = Path.Combine(Path.GetTempPath(), "myshell-uiprobe-copy-dst-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(copySrc);
+        Directory.CreateDirectory(copyDst);
+        File.WriteAllText(Path.Combine(copySrc, "copy-me.txt"), "复制内容", new UTF8Encoding(false));
+        if (!await files.Local.NavigateAsync(copySrc)) { Add("本地一栏跳到复制来源目录", false, files.Local.Navigator.Error ?? "打不开"); return; }
+        await Ui();
+        if (LocalPaneNow() is { } copyPane && Find(copyPane, e => e.HasClass("sh-files-row") && RowName(e) == "copy-me.txt") is { } copyRow)
+        {
+            _root.Input.DispatchClick(copyRow);
+            if (!await Until(() => files.Local.SelectedName == "copy-me.txt", 3000, "等本地文件被选中")) return;
+        }
+        Press("ctrl+c");
+        if (!await Until(() => _workspace.Notice.Value?.Contains("已复制 1 项", StringComparison.Ordinal) == true && _workspace.FileClipboard.Count == 1, 3000, "等文件列表复制")) return;
+        if (!await files.Local.NavigateAsync(copyDst)) { Add("本地一栏跳到粘贴目标目录", false, files.Local.Navigator.Error ?? "打不开"); return; }
+        await Ui();
+        if (LocalPaneNow() is { } pastePane && Find(pastePane, e => e.HasClass("sh-files-list")) is { } pasteList) pasteList.Focus();
+        files.SetActiveSide(FileSide.Local);
+        await Ui();
+        Press("ctrl+v");
+        if (!await Until(() => File.Exists(Path.Combine(copyDst, "copy-me.txt")), 5000, "等 Ctrl+V 粘贴文件")) return;
+        Check("文件列表 Ctrl+C / Ctrl+V 复制粘贴文件项", File.ReadAllText(Path.Combine(copyDst, "copy-me.txt")) == "复制内容", "copy-me.txt 出现在目标目录");
+        try { Directory.Delete(refreshDir, recursive: true); Directory.Delete(copySrc, recursive: true); Directory.Delete(copyDst, recursive: true); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+
+        // 空白处右键：书签 / 刷新 / 在终端中打开当前目录 / 返回原终端
+        if (!await files.Local.NavigateAsync(LocalFileSystem.DefaultDirectory())) { Add("本地一栏回到用户主目录", false, files.Local.Navigator.Error ?? "打不开"); return; }
+        if (!await files.Remote.NavigateAsync("/")) { Add("远端一栏回到根目录", false, files.Remote.Navigator.Error ?? "打不开"); return; }
+        await Ui();
+        if (RemotePaneNow() is { } blankPane && Find(blankPane, e => e.HasClass("sh-files-list")) is { } blankList)
+        {
+            var blankBox = blankList.BoundingRect;
+            double blankX = blankBox.Left + 40, blankY = blankBox.Bottom - 8;
+            await Ui();
+            Pointer(RawPointerEventType.Down, PointerButtons.Right, blankX, blankY);
+            Pointer(RawPointerEventType.Up, PointerButtons.Right, blankX, blankY);
+            if (!await Until(() => _workspace.ContextMenu.Peek() is not null, 3000, "等远端空白处右键菜单")) return;
+            await Ui();
+            var blankHeaders = _workspace.ContextMenu.Peek()!.Items.Where(item => !item.IsSeparator).Select(item => item.Header).ToList();
+            Check("列表空白处右键：书签、文件夹路径、刷新、在终端中打开当前目录、返回原终端",
+                blankHeaders.Any(h => h.Contains("书签", StringComparison.Ordinal))
+                && blankHeaders.Any(h => h.Contains("复制文件夹路径", StringComparison.Ordinal))
+                && blankHeaders.Any(h => h.Contains("刷新", StringComparison.Ordinal))
+                && blankHeaders.Any(h => h.Contains("在终端中打开当前目录", StringComparison.Ordinal))
+                && blankHeaders.Any(h => h.Contains("返回原终端", StringComparison.Ordinal)),
+                string.Join("、", blankHeaders));
+            await Task.Delay(100);
+            await Ui();
+            Press("esc");
+            if (!await Until(() => Find(e => e.HasClass("sh-context-backdrop")) is null, 3000, "等空白处右键菜单关掉")) return;
+        }
+
+        // 返回原终端：只切焦点，不改目录、不发送命令
+        int cdOccurrencesBefore = Occurrences(session.ScreenText, "cd '");
+        var returnToTerminalButton = Find(e => e.HasClass("sh-toolbutton") && e.GetAttribute("title") == "返回原终端");
+        if (returnToTerminalButton is null) { Add("文件工具栏的「返回原终端」按钮", false, "没找到"); return; }
+        _root.Input.DispatchClick(returnToTerminalButton);
+        if (!await Until(() => _workspace.ActiveTab == tab, 3000, "等返回原终端")) return;
+        await Task.Delay(200);
+        await Ui();
+        Check("返回原终端只把焦点切回终端，不发送 cd 命令、不改目录",
+            _workspace.ActiveTab == tab && Occurrences(session.ScreenText, "cd '") == cdOccurrencesBefore
+            && _root.FocusManager.FocusedElement is DrawingSurfaceElement,
+            $"屏幕上的 cd 次数 {Occurrences(session.ScreenText, "cd '")}，焦点 {Describe(_root.FocusManager.FocusedElement)}");
+        _workspace.Activate(filesTab.Id);
+        await Ui();
+
+        // 同名覆盖确认：目标已存在时先问，取消后两端不变；确认才覆盖
+        string overwriteLocalDir = Path.Combine(Path.GetTempPath(), "myshell-uiprobe-overwrite-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(overwriteLocalDir);
+        string overwriteLocal = Path.Combine(overwriteLocalDir, "overwrite-probe.txt");
+        File.WriteAllText(overwriteLocal, "版本一", new UTF8Encoding(false));
+        string overwriteServer = Path.Combine(Environment.CurrentDirectory, "tools", "uiprobe", "work", "sftp", "overwrite-probe.txt");
+        if (!await files.Local.NavigateAsync(overwriteLocalDir)) { Add("本地一栏跳到覆盖测试目录", false, files.Local.Navigator.Error ?? "打不开"); return; }
+        await Ui();
+        if (LocalPaneNow() is { } overwritePane && Find(overwritePane, e => e.HasClass("sh-files-row") && RowName(e) == "overwrite-probe.txt") is { } overwriteRow)
+        {
+            _root.Input.DispatchClick(overwriteRow);
+            if (!await Until(() => files.Local.SelectedName == "overwrite-probe.txt", 3000, "等覆盖测试文件被选中")) return;
+        }
+        _root.Input.DispatchClick(FileBarButton("向右传输")!);
+        if (!await Until(() => files.Transfer.Tasks.Value.Any(task => task.RemotePath == "/overwrite-probe.txt" && task.Status == TransferStatus.Done)
+            && File.Exists(overwriteServer), 8000, "等首次上传完成")) return;
+        File.WriteAllText(overwriteLocal, "版本二", new UTF8Encoding(false));
+        await files.Local.RefreshAsync();
+        await Ui();
+        if (LocalPaneNow() is { } overwritePane2 && Find(overwritePane2, e => e.HasClass("sh-files-row") && RowName(e) == "overwrite-probe.txt") is { } overwriteRow2) _root.Input.DispatchClick(overwriteRow2);
+        if (!await Until(() => files.Local.SelectedName == "overwrite-probe.txt", 3000, "等覆盖测试文件再次选中")) return;
+        _root.Input.DispatchClick(FileBarButton("向右传输")!);
+        if (!await Until(() => _workspace.Dialogs.Current.Peek() is ConfirmDialog, 3000, "等同名覆盖确认")) return;
+        var overwriteDialog = (ConfirmDialog)_workspace.Dialogs.Current.Peek()!;
+        Check("目标存在同名文件时先确认，说明目标路径", overwriteDialog.Description?.Contains("/overwrite-probe.txt", StringComparison.Ordinal) == true
+            && overwriteDialog.Description?.Contains(overwriteLocal, StringComparison.Ordinal) == true, overwriteDialog.Description ?? "");
+        _root.Input.DispatchClick(FindButton("取消")!);
+        if (!await Until(() => _workspace.Dialogs.Current.Peek() is null && _workspace.Notice.Value?.Contains("已取消上传", StringComparison.Ordinal) == true, 3000, "等取消覆盖")) return;
+        Check("取消覆盖后远端内容不变", File.ReadAllText(overwriteServer) == "版本一", File.ReadAllText(overwriteServer));
+        _root.Input.DispatchClick(FileBarButton("向右传输")!);
+        if (!await Until(() => _workspace.Dialogs.Current.Peek() is ConfirmDialog, 3000, "等第二次同名覆盖确认")) return;
+        _root.Input.DispatchClick(FindButton("覆盖")!);
+        if (!await Until(() => _workspace.Dialogs.Current.Peek() is null && File.Exists(overwriteServer) && File.ReadAllText(overwriteServer) == "版本二", 8000, "等覆盖上传完成")) return;
+        Check("确认覆盖后远端文件内容更新", File.ReadAllText(overwriteServer) == "版本二", "远端内容为版本二");
+        var overwriteCleanupChannel = files.TransferChannel;
+        if (overwriteCleanupChannel is not null)
+        {
+            await Task.Run(() => overwriteCleanupChannel.DeleteRemoteFile("/overwrite-probe.txt", CancellationToken.None));
+            await Ui();
+        }
+        await files.Remote.RefreshAsync();
+        await files.Local.NavigateAsync(LocalFileSystem.DefaultDirectory());
+        await Ui();
+        try { Directory.Delete(overwriteLocalDir, recursive: true); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+
         // 4h. 与终端联动：右键远端目录 →「在终端中打开」，把 cd 命令发给复用的那个终端标签的会话
         var directoryMenuRow = RemotePaneNow() is { } directoryPane ? Find(directoryPane, e => e.HasClass("sh-files-row") && RowName(e) == "docs") : null;
         if (directoryMenuRow is null) { Add("远端目录 docs", false, "没找到"); return; }
@@ -704,10 +967,12 @@ public sealed class UiProbe
         var openInTerminalItem = Find(e => e.Role == Role.MenuItem && e.IsVisible && e.TextContent.Contains("在终端中打开"));
         if (openInTerminalItem is null) { Add("右键菜单里的「在终端中打开」", false, "没找到"); return; }
         _root.Input.DispatchClick(openInTerminalItem);
-        if (!await Until(() => session.ScreenText.Contains("cd '/docs'", StringComparison.Ordinal)
-            && _workspace.Notice.Value?.Contains("cd '/docs'", StringComparison.Ordinal) == true, 5000, "等 cd 命令发到终端")) return;
-        Check("右键远端目录「在终端中打开」：把 cd '/docs' 命令发给复用的终端标签",
-            session.ScreenText.Contains("cd '/docs'", StringComparison.Ordinal), "终端屏幕上出现 cd '/docs'");
+        if (!await Until(() => _workspace.ActiveTab == tab
+            && session.ScreenText.Contains("cd '/docs'", StringComparison.Ordinal)
+            && _workspace.Notice.Value?.Contains("cd '/docs'", StringComparison.Ordinal) == true, 5000, "等切到终端并发送 cd 命令")) return;
+        Check("右键远端目录「在终端中打开」：切到目的终端并发送 cd '/docs' 命令",
+            _workspace.ActiveTab == tab && session.ScreenText.Contains("cd '/docs'", StringComparison.Ordinal),
+            "已切换到终端，屏幕上出现 cd '/docs'");
         await Until(() => Find(e => e.HasClass("sh-context-backdrop")) is null, 3000, "等右键菜单关掉");
 
         // 关掉文件标签，切回原来的终端标签
@@ -718,6 +983,194 @@ public sealed class UiProbe
         await Ui();
         Check("关闭文件标签后回到终端标签，终端仍然连着", _workspace.ActiveTab == tab && tab.State.Value == ConnectionState.Connected,
             $"当前标签「{_workspace.ActiveTab?.Title.Value}」，连接状态 {tab.State.Value}");
+
+        // 4i. 终端当前目录（OSC 7）传给文件页；绿色按钮、窗口菜单、Ctrl+Alt+F 三者同目标，重复打开不建同名标签
+        if (!await Until(() => session.CurrentDirectory == "/docs", 4000, "等终端当前目录 OSC 7 报告 /docs")) return;
+        Check("终端通过 OSC 7 报告当前目录，打开文件页时使用它", session.CurrentDirectory == "/docs", session.CurrentDirectory);
+        var greenButton = Find(e => e.HasClass("sh-toolbutton") && (e.GetAttribute("title") ?? "").StartsWith("新建文件传输", StringComparison.Ordinal));
+        if (greenButton is null) { Add("工具栏绿色文件传输按钮", false, "没找到"); return; }
+        Check("工具栏绿色按钮提示「新建文件传输」并可用", !greenButton.HasClass("is-disabled"), "提示：" + greenButton.GetAttribute("title"));
+        int tabsBeforeGreen = _workspace.Tabs.Value.Count;
+        _root.Input.DispatchClick(greenButton);
+        if (!await Until(() => _workspace.ActiveTab is { Kind: TabKind.Files } greenTab && greenTab.SourceTab == tab
+            && greenTab.FilesState is { } && greenTab.FilesState.Connection.Value == ConnectionState.Connected
+            && greenTab.FilesState.Remote.Navigator.CurrentPath == "/docs", 10000, "等绿色按钮打开文件页并定位到 /docs")) return;
+        var greenFileTab = _workspace.ActiveTab!;
+        Check("绿色按钮单击直接进入当前主机的文件界面，主机、端口、账户与终端一致并定位到终端当前目录",
+            _workspace.Tabs.Value.Count == tabsBeforeGreen + 1 && greenFileTab.Title.Value.Contains("文件传输")
+            && greenFileTab.Detail?.Contains("tester@", StringComparison.Ordinal) == true && greenFileTab.Detail.Contains("127.0.0.1", StringComparison.Ordinal)
+            && Find(e => e.HasClass("sh-tab") && e.HasClass("is-active") && (e.GetAttribute("title") ?? "").Contains("tester@", StringComparison.Ordinal) && (e.GetAttribute("title") ?? "").Contains("127.0.0.1", StringComparison.Ordinal)) is not null,
+            $"标签「{greenFileTab.Title.Value}」，悬停「{greenFileTab.Detail}」，远端目录 {greenFileTab.FilesState?.Remote.Navigator.CurrentPath}");
+        // 文件页再点绿色按钮：返回当前文件标签，不重复建同名标签
+        int afterGreen = _workspace.Tabs.Value.Count;
+        var greenOnFile = Find(e => e.HasClass("sh-toolbutton") && (e.GetAttribute("title") ?? "").StartsWith("新建文件传输", StringComparison.Ordinal));
+        if (greenOnFile is not null) _root.Input.DispatchClick(greenOnFile);
+        await Task.Delay(200);
+        await Ui();
+        Check("在文件页再点绿色按钮返回当前文件标签，不重复建同名文件标签",
+            _workspace.Tabs.Value.Count == afterGreen && _workspace.ActiveTab == greenFileTab,
+            $"标签数 {_workspace.Tabs.Value.Count}");
+        _workspace.CloseTab(greenFileTab.Id);
+        if (!await Until(() => _workspace.ActiveTab == tab && _workspace.Tabs.Value.Count == tabsBeforeGreen, 3000, "等关闭绿色文件页")) return;
+        // 窗口菜单 → 新建文件传输
+        var windowTop = Find(e => e.Role == Role.MenuItem && e.TextContent.Contains("窗口"));
+        if (windowTop is not null)
+        {
+            _root.Input.DispatchClick(windowTop);
+            if (!await Until(() => Find(e => e.HasClass("sh-menu-surface")) is not null, 3000, "等窗口菜单展开")) return;
+            await Task.Delay(80);
+            await Ui();
+            var menuRoot = Find(e => e.HasClass("sh-menu-surface"));
+            var newTransferItem = menuRoot is null ? null : Find(menuRoot, e => e.Role == Role.MenuItem && e.TextContent.Contains("新建文件传输"));
+            if (newTransferItem is not null) _root.Input.DispatchClick(newTransferItem);
+        }
+        if (!await Until(() => _workspace.ActiveTab is { Kind: TabKind.Files } menuFileTab && menuFileTab.SourceTab == tab
+            && menuFileTab.FilesState?.Connection.Value == ConnectionState.Connected
+            && menuFileTab.FilesState.Remote.Navigator.CurrentPath == "/docs", 10000, "等窗口菜单打开文件页")) return;
+        Check("窗口菜单「新建文件传输」与绿色按钮同目标（同一主机、定位到 /docs）",
+            _workspace.ActiveTab?.SourceTab == tab && _workspace.ActiveTab?.FilesState?.Remote.Navigator.CurrentPath == "/docs",
+            $"当前文件标签「{_workspace.ActiveTab?.Title.Value}」，路径 {_workspace.ActiveTab?.FilesState?.Remote.Navigator.CurrentPath}");
+        _workspace.CloseTab(_workspace.ActiveTab!.Id);
+        if (!await Until(() => _workspace.ActiveTab == tab, 3000, "等关闭菜单文件页")) return;
+        // Ctrl+Alt+F
+        Press("ctrl+alt+f");
+        if (!await Until(() => _workspace.ActiveTab is { Kind: TabKind.Files } keyFileTab && keyFileTab.SourceTab == tab
+            && keyFileTab.FilesState?.Connection.Value == ConnectionState.Connected
+            && keyFileTab.FilesState.Remote.Navigator.CurrentPath == "/docs", 10000, "等 Ctrl+Alt+F 打开文件页")) return;
+        Check("Ctrl+Alt+F 与绿色按钮、窗口菜单同目标（同一主机、定位到 /docs）",
+            _workspace.ActiveTab?.SourceTab == tab && _workspace.ActiveTab?.FilesState?.Remote.Navigator.CurrentPath == "/docs",
+            $"当前文件标签「{_workspace.ActiveTab?.Title.Value}」，路径 {_workspace.ActiveTab?.FilesState?.Remote.Navigator.CurrentPath}");
+        _workspace.CloseTab(_workspace.ActiveTab!.Id);
+        if (!await Until(() => _workspace.ActiveTab == tab, 3000, "等关闭快捷键文件页")) return;
+
+        // 4j. 红色按钮 / 窗口菜单 / Ctrl+Alt+T：从文件页按当前主机的连接信息新建远程终端并获得焦点
+        first.Password = _workspace.Protector.Protect(Program.ProbePassword);
+        _workspace.SaveSession(first);
+        Press("ctrl+alt+f");
+        if (!await Until(() => _workspace.ActiveTab is { Kind: TabKind.Files } redSourceFile && redSourceFile.FilesState?.Connection.Value == ConnectionState.Connected, 10000, "等打开红色按钮测试用的文件页")) return;
+        var redFileTab = _workspace.ActiveTab!;
+
+        async Task NewRemoteTerminalAsync(string what, Action trigger)
+        {
+            int beforeCount = _workspace.Tabs.Value.Count;
+            var beforeActive = _workspace.ActiveTab!;
+            trigger();
+            if (!await Until(() => _workspace.Tabs.Value.Count == beforeCount + 1
+                && _workspace.ActiveTab is { Kind: TabKind.Terminal } created && created.Id != tab.Id && created.SourceTab is null
+                && created.State.Value == ConnectionState.Connected, 15000, "等" + what + "新建远程终端")) return;
+            var createdTab = _workspace.ActiveTab!;
+            Check(what + "：按当前文件会话的主机新建远程终端（标题可辨认主机，不悄悄进入本机）",
+                createdTab.Connection is TerminalConnection && createdTab.Entry.Host == "127.0.0.1" && createdTab.Entry.Port == Program.ProbePort
+                && createdTab.Entry.UserName == "tester"
+                && createdTab.Title.Value.Contains("127.0.0.1", StringComparison.Ordinal)
+                && createdTab.Detail?.Contains("tester@", StringComparison.Ordinal) == true,
+                $"新终端「{createdTab.Title.Value}」，连接 {createdTab.Connection?.GetType().Name}，主机 {createdTab.Entry.Host}:{createdTab.Entry.Port}");
+            await Task.Delay(250);
+            await Ui();
+            Check(what + "：新远程终端拿到键盘焦点", _root.FocusManager.FocusedElement is DrawingSurfaceElement, Describe(_root.FocusManager.FocusedElement));
+            _workspace.CloseTab(createdTab.Id);
+            if (!await Until(() => _workspace.Tabs.Value.Contains(beforeActive), 3000, "等关掉新建终端")) return;
+            _workspace.Activate(beforeActive.Id);
+            await Task.Delay(150);
+            await Ui();
+        }
+
+        var redButton = Find(e => e.HasClass("sh-toolbutton") && (e.GetAttribute("title") ?? "").StartsWith("新建终端", StringComparison.Ordinal));
+        if (redButton is null) { Add("工具栏红色终端按钮", false, "没找到"); return; }
+        await NewRemoteTerminalAsync("红色终端按钮", () => _root.Input.DispatchClick(redButton));
+
+        await Ui();
+        int tabsBeforeWindowRed = _workspace.Tabs.Value.Count;
+        var windowTopForRed = Find(e => e.Role == Role.MenuItem && e.TextContent.Contains("窗口"));
+        if (windowTopForRed is null) { Add("菜单栏的「窗口」菜单", false, "没找到"); return; }
+        _root.Input.DispatchClick(windowTopForRed);
+        if (!await Until(() => Find(e => e.HasClass("sh-menu-surface")) is not null, 3000, "等窗口菜单展开")) return;
+        await Task.Delay(80);
+        await Ui();
+        var windowMenuRoot = Find(e => e.HasClass("sh-menu-surface"));
+        var newTerminalRow = windowMenuRoot is null ? null : Find(windowMenuRoot, e => e.Role == Role.MenuItem && e.TextContent.Contains("新建终端"));
+        if (newTerminalRow is null) { Add("窗口菜单里的「新建终端」条目", false, "没找到"); return; }
+        _root.Input.DispatchClick(newTerminalRow);
+        if (!await Until(() => _workspace.Tabs.Value.Count == tabsBeforeWindowRed + 1
+            && _workspace.ActiveTab is { Kind: TabKind.Terminal } windowCreated && windowCreated.Id != tab.Id && windowCreated.SourceTab is null
+            && windowCreated.State.Value == ConnectionState.Connected, 15000, "等窗口菜单新建远程终端")) return;
+        var windowCreatedTab = _workspace.ActiveTab!;
+        Check("窗口菜单「新建终端」：按当前文件会话的主机新建远程终端（标题可辨认主机，不悄悄进入本机）",
+            windowCreatedTab.Connection is TerminalConnection && windowCreatedTab.Entry.Host == "127.0.0.1" && windowCreatedTab.Entry.Port == Program.ProbePort
+            && windowCreatedTab.Entry.UserName == "tester" && windowCreatedTab.Title.Value.Contains("127.0.0.1", StringComparison.Ordinal),
+            $"新终端「{windowCreatedTab.Title.Value}」，连接 {windowCreatedTab.Connection?.GetType().Name}");
+        await Task.Delay(250);
+        await Ui();
+        Check("窗口菜单「新建终端」：新远程终端拿到键盘焦点", _root.FocusManager.FocusedElement is DrawingSurfaceElement, Describe(_root.FocusManager.FocusedElement));
+        _workspace.CloseTab(windowCreatedTab.Id);
+        if (!await Until(() => _workspace.Tabs.Value.Contains(redFileTab), 3000, "等关掉窗口菜单新建的终端")) return;
+        _workspace.Activate(redFileTab.Id);
+        await Task.Delay(150);
+        await Ui();
+
+        await NewRemoteTerminalAsync("Ctrl+Alt+T", () => Press("ctrl+alt+t"));
+
+        _workspace.CloseTab(redFileTab.Id);
+        if (!await Until(() => _workspace.ActiveTab == tab, 3000, "等关闭红色按钮测试文件页")) return;
+
+        // 4k. 导入的首选文件视图（SFTP）先出现文件界面；文件页的终端入口指向同一主机；独立 FTP 不冒充远端终端
+        var preferredEntry = new SessionEntry
+        {
+            Name = "首选文件-探针",
+            Host = "127.0.0.1",
+            Port = Program.ProbePort,
+            UserName = "tester",
+            Protocol = SessionProtocol.Ssh,
+            OpenAs = PreferredView.Files,
+        };
+        preferredEntry.Password = _workspace.Protector.Protect(Program.ProbePassword);
+        _workspace.OpenEntry(preferredEntry);
+        if (!await Until(() => _workspace.ActiveTab is { Kind: TabKind.Files } prefTab && prefTab.SourceTab is not null
+            && prefTab.FilesState?.Connection.Value == ConnectionState.Connected, 15000, "等首选文件视图先出现文件界面")) return;
+        var prefFileTab = _workspace.ActiveTab!;
+        var prefSource = prefFileTab.SourceTab!;
+        Check("首选文件视图的 SFTP 会话：连上后先出现文件界面，来源终端仍在，主机账户一致",
+            prefSource.Entry.Host == "127.0.0.1" && prefSource.Entry.Port == Program.ProbePort && prefFileTab.Entry.UserName == "tester"
+            && prefFileTab.Title.Value.Contains("文件传输") && prefFileTab.Detail?.Contains("tester@", StringComparison.Ordinal) == true,
+            $"当前「{prefFileTab.Title.Value}」，来源终端「{prefSource.Title.Value}」");
+        // 文件端的终端入口指向同一主机
+        int prefTabsBefore = _workspace.Tabs.Value.Count;
+        var prefRedButton = Find(e => e.HasClass("sh-toolbutton") && (e.GetAttribute("title") ?? "").StartsWith("新建终端", StringComparison.Ordinal));
+        if (prefRedButton is null) { Add("首选文件页的红色终端按钮", false, "没找到"); return; }
+        _root.Input.DispatchClick(prefRedButton);
+        if (!await Until(() => _workspace.ActiveTab is { Kind: TabKind.Terminal } prefNewTerminal && prefNewTerminal.Id != prefSource.Id
+            && _workspace.Tabs.Value.Count == prefTabsBefore + 1 && prefNewTerminal.State.Value == ConnectionState.Connected, 15000, "等首选文件页新建终端")) return;
+        Check("首选文件页的红色终端按钮按同一主机新建远程终端",
+            _workspace.ActiveTab?.Entry.Host == "127.0.0.1" && _workspace.ActiveTab?.Entry.Port == Program.ProbePort
+            && _workspace.ActiveTab?.Connection is TerminalConnection,
+            $"新终端「{_workspace.ActiveTab?.Title.Value}」主机 {_workspace.ActiveTab?.Entry.Host}:{_workspace.ActiveTab?.Entry.Port}");
+        _workspace.CloseTab(_workspace.ActiveTab!.Id);
+        if (!await Until(() => _workspace.Tabs.Value.Contains(prefFileTab), 3000, "等关闭首选文件页新建终端")) return;
+        _workspace.CloseTab(prefFileTab.Id);
+        await Until(() => !_workspace.Tabs.Value.Contains(prefFileTab), 3000, "等关闭首选文件页");
+        _workspace.CloseTab(prefSource.Id);
+        await Until(() => !_workspace.Tabs.Value.Contains(prefSource), 3000, "等关闭首选文件来源终端");
+        _workspace.Activate(tab.Id);
+        await Ui();
+
+        // 独立 FTP 文件页：没有对应终端，红按钮灰显，不把本地终端冒充远端
+        var ftpProbeEntry = new SessionEntry { Name = "ftp-探针", Protocol = SessionProtocol.Ftp, Host = "127.0.0.1", Port = 1, UserName = "u" };
+        ftpProbeEntry.Password = _workspace.Protector.Protect("p");
+        var ftpProbeTab = _workspace.OpenEntry(ftpProbeEntry);
+        if (ftpProbeTab is null) { Add("打开 FTP 文件标签", false, "没打开"); return; }
+        await Task.Delay(200);
+        await Ui();
+        var ftpRedButton = Find(e => e.HasClass("sh-toolbutton") && (e.GetAttribute("title") ?? "").StartsWith("新建终端", StringComparison.Ordinal));
+        Check("独立 FTP 文件页没有对应终端：新建终端按钮灰显，窗口菜单的终端项禁用",
+            _workspace.CanNewTerminal == false && ftpRedButton is not null && ftpRedButton.HasClass("is-disabled"),
+            $"CanNewTerminal={_workspace.CanNewTerminal}，按钮禁用={ftpRedButton?.HasClass("is-disabled")}");
+        _workspace.RunCommand(ShellCommands.NewTerminal);
+        Check("独立 FTP 文件页请求新建终端时明确提示没有对应终端，不进入本机", _workspace.NoticeIsError.Value && _workspace.Notice.Value?.Contains("没有对应的终端", StringComparison.Ordinal) == true,
+            _workspace.Notice.Value ?? "");
+        _workspace.CloseTab(ftpProbeTab.Id);
+        if (!await Until(() => !_workspace.Tabs.Value.Contains(ftpProbeTab), 3000, "等关闭 FTP 文件页")) return;
+        _workspace.Activate(tab.Id);
+        await Ui();
 
         // 5. 剪贴板往返
         const string marker = "MyShell 剪贴板往返 ✓";
@@ -818,7 +1271,7 @@ public sealed class UiProbe
             Find(e => e.HasClass("sh-tabmanager-row") && e.TextContent.Contains(first.Name) && e.TextContent.Contains("当前") && e.TextContent.Contains("已连接")) is not null
             && Find(e => e.HasClass("sh-tabmanager-row") && e.TextContent.Contains(second.Name) && e.TextContent.Contains("已连接")) is not null,
             "列出两个标签");
-        var closeTabManager = Find(e => (e.Role == Role.Button || e.HasClass("aw-button")) && e.IsVisible && e.TextContent.Trim() == "关闭");
+        var closeTabManager = FindButton("关闭");
         if (closeTabManager is not null) _root.Input.DispatchClick(closeTabManager);
         if (!await Until(() => _workspace.Dialogs.Current.Peek() is null, 3000, "等标签管理器关掉")) return;
         await Task.Delay(200);
@@ -879,7 +1332,7 @@ public sealed class UiProbe
             Check("工具菜单分组：密钥、外观、快速命令、隧道、选项",
                 Find(e => e.TextContent.Contains("主机密钥")) is not null
                 && Find(e => e.TextContent.Contains("配色方案")) is not null
-                && Find(e => e.TextContent.Contains("按键映射")) is not null
+                && Find(e => e.TextContent.Contains("按键对应")) is not null
                 && Find(e => e.TextContent.Contains("快速命令")) is not null
                 && Find(e => e.TextContent.Contains("选项")) is not null,
                 "工具菜单");
@@ -890,28 +1343,29 @@ public sealed class UiProbe
         if (windowMenu is not null)
         {
             _root.Input.DispatchClick(windowMenu);
-            if (!await Until(() => Find(e => e.Role == Role.Menu && e.IsVisible && e.TextContent.Contains("标签管理器")) is not null, 3000, "等「窗口」菜单展开")) return;
+            if (!await Until(() => Find(e => e.Role == Role.Menu && e.IsVisible && e.TextContent.Contains("新建窗口")) is not null, 3000, "等「窗口」菜单展开")) return;
             await Task.Delay(150);
             await Ui();
             Shot("06-menu-window");
-            Check("窗口菜单有标签操作：打开新标签页、复制当前会话、关闭标签、移动到标签",
-                Find(e => e.TextContent.Contains("打开新标签页")) is not null
-                && Find(e => e.TextContent.Contains("复制当前会话")) is not null
-                && Find(e => e.TextContent.Contains("关闭标签")) is not null
-                && Find(e => e.TextContent.Contains("移动到标签")) is not null,
+            Check("窗口菜单有窗口与红绿动作：新建窗口、新建终端、新建文件传输、窗口切换",
+                Find(e => e.TextContent.Contains("新建窗口")) is not null
+                && Find(e => e.TextContent.Contains("新建终端")) is not null
+                && Find(e => e.TextContent.Contains("新建文件传输")) is not null
+                && Find(e => e.TextContent.Contains("下一个窗口")) is not null
+                && Find(e => e.TextContent.Contains("上一个窗口")) is not null,
                 "窗口菜单");
             Press("esc");
-            await Until(() => Find(e => e.Role == Role.Menu && e.IsVisible && e.TextContent.Contains("标签管理器")) is null, 3000, "等「窗口」菜单收起");
+            await Until(() => Find(e => e.Role == Role.Menu && e.IsVisible && e.TextContent.Contains("新建窗口")) is null, 3000, "等「窗口」菜单收起");
         }
 
         // 7c. Xshell 8 风格的主窗口：会话栏、提示条、顶部查找栏、标签编号、状态栏和工具栏下拉
-        Check("Xshell 8 的栏都在：会话栏、提示条、查找栏、带编号的标签、状态栏",
+        Check("Xshell 8 的栏都在：会话栏、查找栏、带编号的标签、状态栏（无法完成的提示条不再显示）",
             Find(e => e.HasClass("sh-addressbar")) is not null
-            && Find(e => e.HasClass("sh-hintbar") && e.TextContent.Contains("要添加当前会话")) is not null
+            && Find(e => e.HasClass("sh-hintbar") && e.TextContent.Contains("要添加当前会话")) is null
             && Find(e => e.HasClass("sh-findbar")) is not null
             && Find(e => e.HasClass("sh-tab-number") && e.TextContent.Trim() == "1") is not null
             && Find(e => e.HasClass("sh-statusbar")) is not null,
-            "会话栏 / 提示条 / 查找栏 / 标签编号 / 状态栏");
+            "会话栏 / 查找栏 / 标签编号 / 状态栏");
         Check("状态栏显示终端尺寸（列x行）、光标位置、会话数和 CAP / NUM",
             Find(e => e.HasClass("sh-statusbar") && e.TextContent.Contains("x") && e.TextContent.Contains(", ")
                 && e.TextContent.Contains("会话") && e.TextContent.Contains("CAP") && e.TextContent.Contains("NUM")) is not null,
@@ -929,25 +1383,34 @@ public sealed class UiProbe
         }
         Element? ToolbarArrow(string tip) => FindAll(e => e.HasClass("sh-toolarrow") && e.GetAttribute("title") == tip).FirstOrDefault();
 
-        await ClickAndWait(ToolbarArrow("新建会话"), "点工具栏「新建」的下拉箭头");
-        if (!await Until(() => Find(e => e.HasClass("sh-dropdown") && e.TextContent.Contains("当前会话")) is not null, 3000, "等「新建」下拉打开")) return;
-        Check("「新建」下拉与 Xshell 8 相同：当前会话 / 默认会话 / 会话列表 / 新建会话",
-            Find(e => e.HasClass("sh-dropdown") && e.TextContent.Contains("当前会话") && e.TextContent.Contains("默认会话")
-                && e.TextContent.Contains("会话列表") && e.TextContent.Contains("新建会话")) is not null,
+        await ClickAndWait(ToolbarArrow("新建选项"), "点工具栏「新建」的下拉箭头");
+        if (!await Until(() => Find(e => e.HasClass("sh-dropdown") && e.TextContent.Contains("新建会话")) is not null, 3000, "等「新建」下拉打开")) return;
+        Check("「新建」下拉有新建会话、本地终端、本地选项卡、新建文件夹（不再把属性选择混进新建）",
+            Find(e => e.HasClass("sh-dropdown") && e.TextContent.Contains("新建会话") && e.TextContent.Contains("新建本地终端")
+                && e.TextContent.Contains("新建本地选项卡") && e.TextContent.Contains("新建文件夹")) is not null,
             "新建下拉");
         Shot("06e-toolbar-new-menu");
         Press("esc");
         if (!await Until(() => Find(e => e.HasClass("sh-dropdown")) is null, 3000, "等「新建」下拉收起")) return;
 
-        await ClickAndWait(ToolbarArrow("打开会话"), "点工具栏「打开」的下拉箭头");
+        await ClickAndWait(ToolbarArrow("打开选项"), "点工具栏「打开」的下拉箭头");
         if (!await Until(() => Find(e => e.HasClass("sh-dropdown") && e.TextContent.Contains("打开(O)...")) is not null, 3000, "等「打开」下拉打开")) return;
-        Check("「打开」下拉有「打开(O)...」「会话列表」「新建会话」",
-            Find(e => e.HasClass("sh-dropdown") && e.TextContent.Contains("打开(O)...") && e.TextContent.Contains("会话列表") && e.TextContent.Contains("新建会话")) is not null,
+        Check("「打开」下拉有「打开(O)...」和「会话管理器(M)」",
+            Find(e => e.HasClass("sh-dropdown") && e.TextContent.Contains("打开(O)...") && e.TextContent.Contains("会话管理器")) is not null,
             "打开下拉");
         Press("esc");
         await Until(() => Find(e => e.HasClass("sh-dropdown")) is null, 3000, "等「打开」下拉收起");
 
-        await ClickAndWait(ToolbarArrow("编码"), "点工具栏「编码」下拉");
+        await ClickAndWait(ToolbarArrow("属性选择"), "点工具栏「属性」的下拉箭头");
+        if (!await Until(() => Find(e => e.HasClass("sh-dropdown") && e.TextContent.Contains("当前会话")) is not null, 3000, "等「属性」下拉打开")) return;
+        Check("「属性」下拉是「当前会话」「默认会话」，不再放会话管理器",
+            Find(e => e.HasClass("sh-dropdown") && e.TextContent.Contains("当前会话") && e.TextContent.Contains("默认会话")
+                && !e.TextContent.Contains("会话管理器")) is not null,
+            "属性下拉");
+        Press("esc");
+        await Until(() => Find(e => e.HasClass("sh-dropdown")) is null, 3000, "等「属性」下拉收起");
+
+        await ClickAndWait(ToolbarArrow("编码列表"), "点工具栏「编码」下拉");
         if (!await Until(() => Find(e => e.HasClass("sh-dropdown") && e.TextContent.Contains("Unicode (UTF-8)")) is not null, 3000, "等「编码」下拉打开")) return;
         Check("编码下拉有「默认语言(D)」「Unicode (UTF-8)」「其他(M)」",
             Find(e => e.HasClass("sh-dropdown") && e.TextContent.Contains("默认语言") && e.TextContent.Contains("Unicode (UTF-8)") && e.TextContent.Contains("其他(M)")) is not null,
@@ -956,10 +1419,14 @@ public sealed class UiProbe
         await ClickAndWait(otherRow, "点编码的「其他(M)」");
         Check("编码的「其他」子菜单列出常用编码（GBK 等）",
             Find(e => e.HasClass("sh-submenu") && e.TextContent.Contains("简体中文 (GBK)")) is not null, "其他子菜单");
+        await Task.Delay(80);
+        await Ui();
+        Press("esc");
+        if (!await Until(() => Find(e => e.HasClass("sh-submenu")) is null && Find(e => e.HasClass("sh-dropdown")) is not null, 3000, "等退出键先收编码子菜单")) return;
         Press("esc");
         await Until(() => Find(e => e.HasClass("sh-dropdown")) is null, 3000, "等「编码」下拉收起");
 
-        await ClickAndWait(ToolbarArrow("字体"), "点工具栏「字体」下拉");
+        await ClickAndWait(ToolbarArrow("字体设置"), "点工具栏「字体」下拉");
         if (!await Until(() => Find(e => e.HasClass("sh-fontpopup")) is not null, 3000, "等字体面板打开")) return;
         var fontBox = Find(e => e.HasClass("sh-fontpopup"));
         Check("字体面板有字体、样式、字号三个下拉", fontBox is not null && FindAll(e => e.HasClass("aw-combobox")).Count >= 3, fontBox is null ? "没有字体面板" : "三个下拉");
@@ -967,24 +1434,398 @@ public sealed class UiProbe
         Press("esc");
         await Until(() => Find(e => e.HasClass("sh-fontpopup")) is null, 3000, "等字体面板收起");
 
-        await ClickAndWait(ToolbarArrow("布局"), "点工具栏「布局」下拉");
-        if (!await Until(() => Find(e => e.HasClass("sh-dropdown") && e.TextContent.Contains("右(R)")) is not null, 3000, "等布局下拉打开")) return;
-        Check("布局下拉有「右(R)」「底部(B)」「顶(T)」「左(L)」",
+        await ClickAndWait(ToolbarArrow("新建选项卡组方向"), "点工具栏「新选项卡组」下拉");
+        if (!await Until(() => Find(e => e.HasClass("sh-dropdown") && e.TextContent.Contains("右(R)")) is not null, 3000, "等新选项卡组下拉打开")) return;
+        Check("新选项卡组下拉有四方向：右、底部、顶、左",
             Find(e => e.HasClass("sh-dropdown") && e.TextContent.Contains("右(R)") && e.TextContent.Contains("底部(B)")
                 && e.TextContent.Contains("顶(T)") && e.TextContent.Contains("左(L)")) is not null,
-            "布局下拉");
+            "新选项卡组下拉");
         Press("esc");
-        await Until(() => Find(e => e.HasClass("sh-dropdown")) is null, 3000, "等布局下拉收起");
+        await Until(() => Find(e => e.HasClass("sh-dropdown")) is null, 3000, "等新选项卡组下拉收起");
+
+        await ClickAndWait(ToolbarArrow("排列方式"), "点工具栏「排列」下拉");
+        if (!await Until(() => Find(e => e.HasClass("sh-dropdown") && e.TextContent.Contains("垂直排列")) is not null, 3000, "等排列下拉打开")) return;
+        Check("排列下拉只有排列动作：垂直排列、水平排列、瓷砖排序、合并所有选项卡组",
+            Find(e => e.HasClass("sh-dropdown") && e.TextContent.Contains("垂直排列") && e.TextContent.Contains("水平排列")
+                && e.TextContent.Contains("瓷砖排序") && e.TextContent.Contains("合并所有选项卡组")) is not null,
+            "排列下拉");
+        Press("esc");
+        await Until(() => Find(e => e.HasClass("sh-dropdown")) is null, 3000, "等排列下拉收起");
 
         var addressDrop = Find(e => e.HasClass("sh-address-drop"));
         await ClickAndWait(addressDrop, "点会话栏右侧的下拉箭头");
-        if (!await Until(() => Find(e => e.HasClass("sh-dropdown") && e.TextContent.Contains("会话列表")) is not null, 3000, "等会话栏下拉打开")) return;
+        if (!await Until(() => Find(e => e.HasClass("sh-dropdown") && e.TextContent.Contains("打开会话")) is not null, 3000, "等会话栏下拉打开")) return;
         Check("会话栏输入框有「主机,IP地址或会话名称」提示和会话下拉",
             Find(e => e.HasClass("sh-address-input")) is not null
-            && Find(e => e.HasClass("sh-dropdown") && e.TextContent.Contains("会话列表") && e.TextContent.Contains("新建会话")) is not null,
+            && Find(e => e.HasClass("sh-dropdown") && e.TextContent.Contains("本地终端") && e.TextContent.Contains("打开会话") && e.TextContent.Contains("新建会话")) is not null,
             "会话栏下拉");
         Press("esc");
         await Until(() => Find(e => e.HasClass("sh-dropdown")) is null, 3000, "等会话栏下拉收起");
+
+        // 7d. 地址栏：左侧会话入口开选择器（取消不改标签）、下拉选会话、输入已保存会话名按名打开、sftp:// 直接进文件界面并带路径
+        var addressEntryButton = Find(e => e.HasClass("sh-address-entry"));
+        if (addressEntryButton is null) { Add("会话栏左侧会话入口", false, "没找到"); return; }
+        var tabsBeforeChooser = _workspace.Tabs.Value.Select(t => t.Id).ToList();
+        _root.Input.DispatchClick(addressEntryButton);
+        if (!await Until(() => _workspace.Dialogs.Current.Peek() is SessionChooserDialog, 3000, "等会话选择对话框")) return;
+        await Task.Delay(150);
+        await Ui();
+        Check("会话栏左侧图标打开会话选择对话框，列出已保存会话和本地终端",
+            Find(e => e.HasClass("sh-chooser-row") && e.TextContent.Contains(first.Name)) is not null
+            && Find(e => e.HasClass("sh-chooser-row") && e.TextContent.Contains("本地终端")) is not null,
+            "会话选择对话框");
+        var chooserCancel = FindButton("取消");
+        if (chooserCancel is null) { Add("会话选择对话框的取消按钮", false, "没找到"); return; }
+        _root.Input.DispatchClick(chooserCancel);
+        if (!await Until(() => _workspace.Dialogs.Current.Peek() is null, 3000, "等会话选择对话框取消")) return;
+        await Task.Delay(100);
+        await Ui();
+        Check("会话选择对话框取消后已有标签不变", _workspace.Tabs.Value.Select(t => t.Id).SequenceEqual(tabsBeforeChooser), $"{_workspace.Tabs.Value.Count} 个标签");
+        Check("取消会话选择后焦点回到发起操作的会话入口按钮",
+            _root.FocusManager.FocusedElement is { } chooserFocus && chooserFocus.HasClass("sh-address-entry"), Describe(_root.FocusManager.FocusedElement));
+        // 选择本地终端：直接打开本地终端，不要求填写新配置
+        var addressEntryAgain = Find(e => e.HasClass("sh-address-entry"));
+        if (addressEntryAgain is null) { Add("会话栏左侧会话入口（再次）", false, "没找到"); return; }
+        _root.Input.DispatchClick(addressEntryAgain);
+        if (!await Until(() => _workspace.Dialogs.Current.Peek() is SessionChooserDialog, 3000, "等会话选择对话框再次打开")) return;
+        await Task.Delay(100);
+        await Ui();
+        var chooserLocal = Find(e => e.HasClass("sh-chooser-row") && e.TextContent.Contains("本地终端"));
+        if (chooserLocal is null) { Add("会话选择对话框里的本地终端", false, "没找到"); return; }
+        _root.Input.DispatchClick(chooserLocal);
+        await Task.Delay(100);
+        await Ui();
+        var chooserOpen = FindButton("打开(O)");
+        if (chooserOpen is null) { Add("会话选择对话框的打开按钮", false, "没找到"); return; }
+        _root.Input.DispatchClick(chooserOpen);
+        if (!await Until(() => _workspace.ActiveTab?.Connection is MyShell.Core.Local.LocalShellConnection, 5000, "等会话选择对话框打开本地终端")) return;
+        Check("会话选择对话框选本地终端直接打开本地终端（不回到新建会话表单）",
+            _workspace.ActiveTab?.Entry.Protocol == SessionProtocol.LocalShell, _workspace.ActiveTab?.Title.Value ?? "");
+        var chooserLocalTab = _workspace.ActiveTab!;
+        _workspace.CloseTab(chooserLocalTab.Id);
+        if (!await Until(() => !_workspace.Tabs.Value.Contains(chooserLocalTab), 3000, "等关闭会话选择打开的本地终端")) return;
+        _workspace.Activate(tab.Id);
+        await Ui();
+
+        // 已保存的会话名：地址栏输入名字按会话直接打开，不当作主机再问用户名
+        var credEntry = new SessionEntry { Name = "probe-cred", Host = "127.0.0.1", Port = Program.ProbePort, UserName = "tester" };
+        credEntry.Password = _workspace.Protector.Protect(Program.ProbePassword);
+        _workspace.Sessions.Save(credEntry);
+        _workspace.ReloadCatalog();
+        credEntry = _workspace.Sessions.Load().Sessions.First(entry => entry.Name == "probe-cred");
+        int dialogsBeforeAddress = _dialogsShown;
+        var addressBox = Find(e => e.HasClass("sh-address-input"));
+        var addressInput = addressBox is null ? null : Find(addressBox, e => e is InputElement) as InputElement;
+        if (addressInput is null) { Add("地址栏输入框", false, "没找到"); return; }
+        addressInput.Focus();
+        await Ui();
+        Press("ctrl+a");
+        Type("probe-cred");
+        Press("enter");
+        if (!await Until(() => _workspace.ActiveTab is { } credTab && credTab.Entry.Name == "probe-cred" && credTab.State.Value == ConnectionState.Connected, 10000, "等地址栏按会话名打开并连上")) return;
+        var addrCredTab = _workspace.ActiveTab!;
+        Check("地址栏输入已保存的会话名按该会话打开（不当作新主机再问用户名）",
+            _dialogsShown == dialogsBeforeAddress && addrCredTab.Entry.Id == credEntry.Id,
+            $"弹出对话框数 {_dialogsShown - dialogsBeforeAddress}，当前标签「{addrCredTab.Title.Value}」");
+        _workspace.CloseTab(addrCredTab.Id);
+        await Until(() => !_workspace.Tabs.Value.Contains(addrCredTab), 3000, "等关闭地址栏打开的会话");
+        _workspace.Activate(tab.Id);
+        await Ui();
+
+        // 地址栏下拉选会话：明确目标是已保存的会话
+        var addressDropForSession = Find(e => e.HasClass("sh-address-drop"));
+        if (addressDropForSession is null) { Add("地址栏下拉箭头", false, "没找到"); return; }
+        _root.Input.DispatchClick(addressDropForSession);
+        if (!await Until(() => Find(e => e.HasClass("sh-menu-surface") && e.TextContent.Contains("probe-cred")) is not null, 3000, "等地址栏下拉列出会话")) return;
+        await Task.Delay(80);
+        await Ui();
+        var addressMenuRoot = Find(e => e.HasClass("sh-menu-surface"));
+        var credRow = addressMenuRoot is null ? null : Find(addressMenuRoot, e => e.Role == Role.MenuItem && e.TextContent.Contains("probe-cred"));
+        if (credRow is null) { Add("地址栏下拉里的已保存会话", false, "没找到"); return; }
+        _root.Input.DispatchClick(credRow);
+        if (!await Until(() => _workspace.ActiveTab is { } dropCredTab && dropCredTab.Entry.Name == "probe-cred" && dropCredTab.State.Value == ConnectionState.Connected, 10000, "等地址栏下拉选会话打开")) return;
+        Check("地址栏下拉选择已保存会话打开同一目标", _workspace.ActiveTab?.Entry.Id == credEntry.Id && _workspace.ActiveTab?.State.Value == ConnectionState.Connected,
+            _workspace.ActiveTab?.Title.Value ?? "");
+        var dropCredTabOpened = _workspace.ActiveTab!;
+        _workspace.CloseTab(dropCredTabOpened.Id);
+        await Until(() => !_workspace.Tabs.Value.Contains(dropCredTabOpened), 3000, "等关闭下拉打开的会话");
+        _workspace.Activate(tab.Id);
+        await Ui();
+
+        // sftp:// 地址：识别文件操作意图，打开文件界面并显示远端目标与路径
+        _ = _workspace.ConnectAddressAsync($"sftp://tester@127.0.0.1:{Program.ProbePort}/docs");
+        if (!await Until(() => _workspace.Dialogs.Current.Peek() is PasswordDialog or InteractiveDialog, 8000, "等 sftp:// 地址的登录认证框")) return;
+        await Task.Delay(200);
+        await Ui();
+        Type(Program.ProbePassword);
+        Press("enter");
+        if (!await Until(() => _workspace.ActiveTab is { Kind: TabKind.Files } sftpTab && sftpTab.SourceTab is not null
+            && sftpTab.FilesState?.Connection.Value == ConnectionState.Connected
+            && sftpTab.FilesState.Remote.Navigator.CurrentPath == "/docs", 15000, "等 sftp:// 打开文件界面并定位 /docs")) return;
+        var sftpFileTab = _workspace.ActiveTab!;
+        Check("地址栏输入 sftp:// 地址打开文件界面，显示远端目标与路径（不静默切成终端）",
+            _workspace.ActiveTab?.Kind == TabKind.Files && sftpFileTab.Title.Value.Contains("文件传输")
+            && sftpFileTab.Title.Value.Contains("tester@127.0.0.1", StringComparison.Ordinal)
+            && sftpFileTab.FilesState?.Remote.Navigator.CurrentPath == "/docs",
+            $"当前「{sftpFileTab.Title.Value}」（{(_workspace.ActiveTab?.Kind)}），路径 {sftpFileTab.FilesState?.Remote.Navigator.CurrentPath}");
+        var sftpSource = sftpFileTab.SourceTab!;
+        _workspace.CloseTab(sftpFileTab.Id);
+        await Until(() => !_workspace.Tabs.Value.Contains(sftpFileTab), 3000, "等关闭 sftp 文件页");
+        _workspace.CloseTab(sftpSource.Id);
+        await Until(() => !_workspace.Tabs.Value.Contains(sftpSource), 3000, "等关闭 sftp 来源终端");
+        _workspace.Activate(tab.Id);
+        await Ui();
+        _workspace.Sessions.Delete(credEntry);
+        _workspace.ReloadCatalog();
+
+        // 7d2. 链接栏：默认整行隐藏；显示后有添加入口和已有链接
+        _workspace.LinkBarVisible.Value = true;
+        await Task.Delay(150);
+        await Ui();
+        var linkBar = Find(e => e.HasClass("sh-linkbar"));
+        var addLinkButton = Find(e => e.HasClass("sh-link-add"));
+        if (linkBar is null || addLinkButton is null) { Add("链接栏和添加入口", false, "没找到"); return; }
+        _root.Input.DispatchClick(addLinkButton);
+        if (!await Until(() => _workspace.LinkIds.Value.Contains(tab.Entry.Id)
+            && Find(e => e.HasClass("sh-link-chip") && e.TextContent.Contains(first.Name)) is not null, 3000, "等链接栏出现已添加的会话")) return;
+        Check("链接栏有添加入口和已有链接（默认隐藏，可从查看→工具栏→链接栏打开）",
+            _workspace.LinkIds.Value.Contains(tab.Entry.Id), $"链接数 {_workspace.LinkIds.Value.Count}");
+        _workspace.LinkBarVisible.Value = false;
+        await Task.Delay(120);
+        await Ui();
+        Check("关掉链接栏后整行隐藏", Find(e => e.HasClass("sh-linkbar")) is null, "链接栏已隐藏");
+
+        // 7e. 菜单键盘：Alt+字母展开、方向键进出子菜单、退出键逐层收起并恢复焦点
+        _workspace.Activate(tab.Id);
+        tab.FocusRequest.Value++;
+        await Task.Delay(200);
+        await Ui();
+        Press("alt+v");
+        if (!await Until(() => _workspace.ToolPopup.Peek() is { Kind: ToolPopupKind.MainMenu } mainPopup && mainPopup.ActiveTop == 2, 3000, "等 Alt+V 展开查看菜单")) return;
+        await Task.Delay(100);
+        await Ui();
+        Press("down");
+        await Task.Delay(60);
+        await Ui();
+        Press("right");
+        if (!await Until(() => Find(e => e.HasClass("sh-submenu")) is not null, 3000, "等方向键展开子菜单")) return;
+        Check("菜单栏下拉支持键盘：向下选中条目、向右展开子菜单", Find(e => e.HasClass("sh-submenu")) is not null, "查看 → 工具栏 子菜单");
+        Press("esc");
+        if (!await Until(() => Find(e => e.HasClass("sh-submenu")) is null && _workspace.ToolPopup.Peek() is { Kind: ToolPopupKind.MainMenu }, 3000, "等退出键先收起子菜单")) return;
+        Press("esc");
+        if (!await Until(() => _workspace.ToolPopup.Peek() is null && Find(e => e.HasClass("sh-menu-surface")) is null, 3000, "等退出键收起父菜单")) return;
+        await Task.Delay(150);
+        await Ui();
+        Check("退出键先收子菜单再收父菜单，退出后焦点回到终端且不把按键送到远端",
+            _root.FocusManager.FocusedElement is DrawingSurfaceElement, Describe(_root.FocusManager.FocusedElement));
+
+        // Alt+F 展开文件菜单，按子项助记字母 N 触发「新建(N)...」
+        int tabsBeforeMnemonic = _workspace.Tabs.Value.Count;
+        Press("alt+f");
+        if (!await Until(() => _workspace.ToolPopup.Peek() is { Kind: ToolPopupKind.MainMenu }, 3000, "等 Alt+F 展开文件菜单")) return;
+        await Task.Delay(80);
+        await Ui();
+        Press("n");
+        if (!await Until(() => _workspace.Dialogs.Current.Peek() is SessionPropertiesDialog, 3000, "等文件菜单助记键 N 打开新建会话属性")) return;
+        Check("Alt+F 展开文件菜单后按子项助记字母 N 唯一选中「新建(N)...」", true, "弹出新建会话属性对话框");
+        ((SessionPropertiesDialog)_workspace.Dialogs.Current.Peek()!).Cancel();
+        if (!await Until(() => _workspace.Dialogs.Current.Peek() is null, 3000, "等新建会话属性取消")) return;
+        Check("助记键打开的新建会话属性取消后不影响已有标签", _workspace.Tabs.Value.Count == tabsBeforeMnemonic, $"{_workspace.Tabs.Value.Count} 个标签");
+
+        // 分裂按钮：主体执行主动作，箭头只展开菜单，按退出键收起不触发第一项，焦点回到箭头
+        _workspace.Activate(tab.Id);
+        tab.FocusRequest.Value++;
+        await Task.Delay(150);
+        await Ui();
+        var newButton = Find(e => e.HasClass("sh-toolbutton") && !e.HasClass("sh-toolarrow") && (e.GetAttribute("title") ?? "").StartsWith("新建 (", StringComparison.Ordinal));
+        if (newButton is null) { Add("工具栏「新建」主按钮", false, "没找到"); return; }
+        _root.Input.DispatchClick(newButton);
+        if (!await Until(() => _workspace.Dialogs.Current.Peek() is SessionPropertiesDialog, 3000, "等工具栏新建主体打开新会话属性")) return;
+        Check("分裂按钮主体执行主动作：新建直接打开新会话属性", true, "新建会话属性");
+        ((SessionPropertiesDialog)_workspace.Dialogs.Current.Peek()!).Cancel();
+        if (!await Until(() => _workspace.Dialogs.Current.Peek() is null, 3000, "等新建会话属性取消（主体）")) return;
+        await Task.Delay(100);
+        await Ui();
+        var newArrow = Find(e => e.HasClass("sh-toolarrow") && e.GetAttribute("title") == "新建选项");
+        if (newArrow is null) { Add("工具栏「新建」下拉箭头", false, "没找到"); return; }
+        _root.Input.DispatchClick(newArrow);
+        if (!await Until(() => _workspace.ToolPopup.Peek() is { Kind: ToolPopupKind.Menu }, 3000, "等新建下拉箭头展开菜单")) return;
+        await Task.Delay(100);
+        await Ui();
+        Press("esc");
+        if (!await Until(() => _workspace.ToolPopup.Peek() is null && _workspace.Dialogs.Current.Peek() is null, 3000, "等退出键收起新建下拉且不触发第一项")) return;
+        Check("分裂按钮箭头只展开下拉，按退出键收起且不触发第一项", _workspace.Dialogs.Current.Peek() is null, "下拉收起，没有弹出新建会话属性");
+        await Task.Delay(150);
+        await Ui();
+        Check("取消下拉后焦点回到发起操作的箭头按钮",
+            _root.FocusManager.FocusedElement is { } restoredArrow && restoredArrow.HasClass("sh-toolarrow") && restoredArrow.GetAttribute("title") == "新建选项",
+            Describe(_root.FocusManager.FocusedElement));
+
+        // 7f. 标签栏：加号菜单、空白处右键与双击、右键某标签只操作被点中的标签
+        var tabAdd = Find(e => e.HasClass("sh-tab-add"));
+        if (tabAdd is null) { Add("标签栏加号按钮", false, "没找到"); return; }
+        _root.Input.DispatchClick(tabAdd);
+        if (!await Until(() => Find(e => e.HasClass("sh-menu-surface") && e.TextContent.Contains("本地终端") && e.TextContent.Contains("新建会话")) is not null, 3000, "等标签栏加号菜单")) return;
+        Check("标签栏加号提供会话与本地终端选择，不直接打开新建配置",
+            Find(e => e.HasClass("sh-menu-surface") && e.TextContent.Contains("本地终端(L)") && e.TextContent.Contains("打开会话(O)...") && e.TextContent.Contains("新建会话(N)...")) is not null,
+            "加号菜单");
+        await Task.Delay(80);
+        await Ui();
+        Press("esc");
+        if (!await Until(() => _workspace.ToolPopup.Peek() is null, 3000, "等加号菜单收起")) return;
+        var tabBarSpacer = Find(e => e.HasClass("sh-tabbar-spacer"));
+        if (tabBarSpacer is null) { Add("标签栏空白区域", false, "没找到"); return; }
+        var spacerBox = tabBarSpacer.BoundingRect;
+        double spacerX = spacerBox.Left + Math.Min(30, Math.Max(4, spacerBox.Width / 2));
+        double spacerY = spacerBox.Top + spacerBox.Height / 2;
+        await Ui();
+        Pointer(RawPointerEventType.Down, PointerButtons.Right, spacerX, spacerY);
+        Pointer(RawPointerEventType.Up, PointerButtons.Right, spacerX, spacerY);
+        if (!await Until(() => _workspace.ContextMenu.Peek() is not null, 3000, "等标签栏空白右键菜单")) return;
+        await Ui();
+        var tabBarHeaders = _workspace.ContextMenu.Peek()!.Items.Where(item => !item.IsSeparator).Select(item => item.Header).ToList();
+        Check("标签栏空白处右键显示新选项卡、新选项卡组、排列和显示开关",
+            tabBarHeaders.Any(header => header.Contains("新选项卡(N)", StringComparison.Ordinal))
+            && tabBarHeaders.Any(header => header.Contains("新选项卡组", StringComparison.Ordinal))
+            && tabBarHeaders.Any(header => header.Contains("排列", StringComparison.Ordinal))
+            && tabBarHeaders.Any(header => header.Contains("显示编号", StringComparison.Ordinal))
+            && tabBarHeaders.Any(header => header.Contains("显示状态图标", StringComparison.Ordinal)),
+            string.Join("、", tabBarHeaders));
+        await Task.Delay(100);
+        await Ui();
+        Press("esc");
+        if (!await Until(() => Find(e => e.HasClass("sh-context-backdrop")) is null, 3000, "等标签栏空白右键菜单关掉")) return;
+        int tabsBeforeBlankDouble = _workspace.Tabs.Value.Count;
+        await Ui();
+        Pointer(RawPointerEventType.Down, PointerButtons.Left, spacerX, spacerY);
+        Pointer(RawPointerEventType.Up, PointerButtons.Left, spacerX, spacerY);
+        await Task.Delay(40);
+        await Ui();
+        Pointer(RawPointerEventType.Down, PointerButtons.Left, spacerX, spacerY);
+        Pointer(RawPointerEventType.Up, PointerButtons.Left, spacerX, spacerY);
+        if (!await Until(() => _workspace.Tabs.Value.Count == tabsBeforeBlankDouble + 1 && _workspace.ActiveTab?.Connection is MyShell.Core.Local.LocalShellConnection, 5000, "等双击标签栏空白打开本地终端")) return;
+        Check("双击标签栏空白打开本地终端", _workspace.ActiveTab?.Entry.Protocol == SessionProtocol.LocalShell, _workspace.ActiveTab?.Title.Value ?? "");
+        var blankLocalTab = _workspace.ActiveTab!;
+        _workspace.CloseTab(blankLocalTab.Id);
+        await Until(() => !_workspace.Tabs.Value.Contains(blankLocalTab), 3000, "等关闭双击空白打开的本地终端");
+        _workspace.Activate(tab.Id);
+        await Ui();
+        // 右键非活动标签并关闭：关的是被点中的标签，不是活动标签（用一个临时本地终端做被点中的标签）
+        _workspace.RunCommand(ShellCommands.NewLocalTerminal);
+        if (!await Until(() => _workspace.ActiveTab?.Connection is MyShell.Core.Local.LocalShellConnection, 5000, "等临时本地终端打开")) return;
+        var inactiveTab = _workspace.ActiveTab!;
+        _workspace.Activate(tab.Id);
+        await Task.Delay(150);
+        await Ui();
+        var inactiveElement = Find(e => e.HasClass("sh-tab") && !e.HasClass("is-active") && e.TextContent.Contains(inactiveTab.Title.Value));
+        if (inactiveElement is not null)
+        {
+            var inactiveBox = inactiveElement.BoundingRect;
+            double inactiveX = inactiveBox.Left + inactiveBox.Width / 2, inactiveY = inactiveBox.Top + inactiveBox.Height / 2;
+            await Ui();
+            Pointer(RawPointerEventType.Down, PointerButtons.Right, inactiveX, inactiveY);
+            Pointer(RawPointerEventType.Up, PointerButtons.Right, inactiveX, inactiveY);
+            if (!await Until(() => Find(e => e.HasClass("sh-contextmenu")) is not null, 3000, "等非活动标签右键菜单")) return;
+            await Task.Delay(80);
+            await Ui();
+            var tabMenuRoot = Find(e => e.HasClass("sh-contextmenu"));
+            var closeTabRow = tabMenuRoot is null ? null : Find(tabMenuRoot, e => e.Role == Role.MenuItem && e.TextContent.Trim().StartsWith("关闭(C)", StringComparison.Ordinal));
+            if (closeTabRow is null) { Add("标签右键菜单里的「关闭(C)」", false, "没找到"); return; }
+            _root.Input.DispatchClick(closeTabRow);
+            if (!await Until(() => !_workspace.Tabs.Value.Contains(inactiveTab) && _workspace.Tabs.Value.Contains(tab) && _workspace.ActiveTab == tab, 3000, "等关闭被点中的标签且活动页不变")) return;
+            Check("右键某标签执行关闭：操作被点中的标签，不误关活动页", _workspace.ActiveTab == tab, $"活动标签「{_workspace.ActiveTab?.Title.Value}」");
+        }
+
+        // 7c2. 工具栏空白处右键：相同的栏显隐菜单；隐藏菜单栏后还能从工具栏空白处恢复
+        var toolbarForMenu = Find(e => e.HasClass("sh-toolbar"));
+        if (toolbarForMenu is null) { Add("工具栏", false, "没找到"); return; }
+        async Task OpenToolbarBlankMenuAsync(string what)
+        {
+            var currentToolbar = Find(e => e.HasClass("sh-toolbar"));
+            if (currentToolbar is null) { Add(what, false, "没找到工具栏"); return; }
+            var box = currentToolbar.BoundingRect;
+            double x = box.Right - 20, y = box.Top + box.Height / 2;
+            await Ui();
+            Pointer(RawPointerEventType.Down, PointerButtons.Right, x, y);
+            Pointer(RawPointerEventType.Up, PointerButtons.Right, x, y);
+            await Until(() => _workspace.ContextMenu.Peek() is not null, 3000, what);
+            await Task.Delay(80);
+            await Ui();
+        }
+        await OpenToolbarBlankMenuAsync("等工具栏空白右键菜单");
+        if (_workspace.ContextMenu.Peek() is not null)
+        {
+            var toolbarMenuHeaders = _workspace.ContextMenu.Peek()!.Items.Where(item => !item.IsSeparator).Select(item => item.Header).ToList();
+            Check("工具栏空白处右键提供菜单栏、标准按钮、地址栏、链接栏、查找栏显隐开关",
+                toolbarMenuHeaders.Any(h => h.Contains("菜单栏(M)", StringComparison.Ordinal))
+                && toolbarMenuHeaders.Any(h => h.Contains("标准按钮(S)", StringComparison.Ordinal))
+                && toolbarMenuHeaders.Any(h => h.Contains("地址栏(A)", StringComparison.Ordinal))
+                && toolbarMenuHeaders.Any(h => h.Contains("链接栏(L)", StringComparison.Ordinal))
+                && toolbarMenuHeaders.Any(h => h.Contains("查找栏(F)", StringComparison.Ordinal)),
+                string.Join("、", toolbarMenuHeaders));
+            var toolbarMenuRoot = Find(e => e.HasClass("sh-contextmenu"));
+            var menuBarToggle = toolbarMenuRoot is null ? null : Find(toolbarMenuRoot, e => e.Role == Role.MenuItem && e.TextContent.Trim().StartsWith("菜单栏(M)", StringComparison.Ordinal));
+            if (menuBarToggle is not null) _root.Input.DispatchClick(menuBarToggle);
+            if (!await Until(() => !_workspace.MenuBarVisible.Value && Find(e => e.HasClass("sh-menubar")) is null, 3000, "等菜单栏隐藏")) return;
+            await Task.Delay(120);
+            await Ui();
+            await OpenToolbarBlankMenuAsync("等隐藏菜单栏后的工具栏空白右键菜单");
+            var restoreRoot = Find(e => e.HasClass("sh-contextmenu"));
+            var restoreMenuBar = restoreRoot is null ? null : Find(restoreRoot, e => e.Role == Role.MenuItem && e.TextContent.Trim().StartsWith("菜单栏(M)", StringComparison.Ordinal));
+            if (restoreMenuBar is not null) _root.Input.DispatchClick(restoreMenuBar);
+            if (!await Until(() => _workspace.MenuBarVisible.Value && Find(e => e.HasClass("sh-menubar")) is not null, 3000, "等菜单栏恢复")) return;
+            Check("隐藏菜单栏后可以从工具栏空白处右键原路恢复", _workspace.MenuBarVisible.Value, "菜单栏恢复显示");
+        }
+
+        // 7g. 标签单击切换、中键关闭
+        _workspace.RunCommand(ShellCommands.NewLocalTerminal);
+        if (!await Until(() => _workspace.ActiveTab?.Connection is MyShell.Core.Local.LocalShellConnection, 5000, "等临时本地终端打开（标签单击/中键）")) return;
+        var clickMiddleTab = _workspace.ActiveTab!;
+        _workspace.Activate(tab.Id);
+        await Task.Delay(120);
+        await Ui();
+        var clickTabElement = Find(e => e.HasClass("sh-tab") && !e.HasClass("is-active") && e.TextContent.Contains(clickMiddleTab.Title.Value));
+        if (clickTabElement is not null)
+        {
+            _root.Input.DispatchClick(clickTabElement);
+            if (!await Until(() => _workspace.ActiveTab == clickMiddleTab, 3000, "等单击标签切换")) return;
+            Check("单击标签切换到那个标签", _workspace.ActiveTab == clickMiddleTab, clickMiddleTab.Title.Value);
+            await Ui();
+            var middleElement = Find(e => e.HasClass("sh-tab") && e.HasClass("is-active") && e.TextContent.Contains(clickMiddleTab.Title.Value));
+            if (middleElement is not null)
+            {
+                var middleBox = middleElement.BoundingRect;
+                double middleX = middleBox.Left + middleBox.Width / 2, middleY = middleBox.Top + middleBox.Height / 2;
+                await Ui();
+                Pointer(RawPointerEventType.Down, PointerButtons.Middle, middleX, middleY);
+                Pointer(RawPointerEventType.Up, PointerButtons.Middle, middleX, middleY);
+                if (!await Until(() => !_workspace.Tabs.Value.Contains(clickMiddleTab), 3000, "等中键关闭标签")) return;
+                Check("中键点击标签关闭那个标签", !_workspace.Tabs.Value.Contains(clickMiddleTab) && _workspace.Tabs.Value.Contains(tab), $"剩余 {_workspace.Tabs.Value.Count} 个标签");
+            }
+        }
+        _workspace.Activate(tab.Id);
+        await Ui();
+
+        // 7c3. 帮助菜单的命令不再返回未处理：产品帮助（F1）和关于都能打开有内容的对话框
+        Press("f1");
+        if (!await Until(() => _workspace.Dialogs.Current.Peek() is MessageDialog, 3000, "等产品帮助对话框")) return;
+        await Task.Delay(100);
+        await Ui();
+        var helpDialog = (MessageDialog)_workspace.Dialogs.Current.Peek()!;
+        Check("F1 打开产品帮助说明对话框（帮助命令不再返回未处理）", helpDialog.Title.Contains("帮助") && !string.IsNullOrWhiteSpace(helpDialog.Description), helpDialog.Title);
+        helpDialog.Submit(true);
+        if (!await Until(() => _workspace.Dialogs.Current.Peek() is null, 3000, "等产品帮助对话框关掉")) return;
+        _workspace.RunCommand(ShellCommands.About);
+        if (!await Until(() => _workspace.Dialogs.Current.Peek() is MessageDialog, 3000, "等关于对话框")) return;
+        await Task.Delay(100);
+        await Ui();
+        var aboutDialog = (MessageDialog)_workspace.Dialogs.Current.Peek()!;
+        Check("关于命令打开版本与项目信息对话框", aboutDialog.Title.Contains("关于 MyShell") && aboutDialog.Description?.Contains("MyShell", StringComparison.Ordinal) == true,
+            aboutDialog.Description?.Replace("\n", " ") ?? "");
+        aboutDialog.Submit(true);
+        if (!await Until(() => _workspace.Dialogs.Current.Peek() is null, 3000, "等关于对话框关掉")) return;
+        await Task.Delay(100);
+        await Ui();
 
         // 8. 拖会话管理器的分隔条
         var resizer = Find(e => e.HasClass("sh-panel-resizer"));
@@ -1120,7 +1961,31 @@ public sealed class UiProbe
         if (!await Until(() => _workspace.ContextMenu.Peek() is not null, 3000, "等右键菜单")) return;
         await Ui();
         Shot("10-contextmenu");
-        Check("终端里按右键弹出菜单", _workspace.ContextMenu.Peek()!.Items.Any(i => i.Header.Contains("粘贴")), $"{_workspace.ContextMenu.Peek()!.Items.Count} 项");
+        var terminalContextItems = _workspace.ContextMenu.Peek()!.Items;
+        Check("终端里按右键弹出菜单", terminalContextItems.Any(i => i.Header.Contains("粘贴")), $"{terminalContextItems.Count} 项");
+        var terminalContextHeaders = terminalContextItems.Where(item => !item.IsSeparator).Select(item => item.Header).ToList();
+        Check("终端右键菜单按原版分组：传输、日志、断开/重连、复制/粘贴、查找、清屏子菜单、全屏、属性",
+            terminalContextHeaders.Any(h => h.StartsWith("传输(T)", StringComparison.Ordinal))
+            && terminalContextHeaders.Any(h => h.StartsWith("日志(G)", StringComparison.Ordinal))
+            && terminalContextHeaders.Any(h => h.StartsWith("断开(D)", StringComparison.Ordinal))
+            && terminalContextHeaders.Any(h => h.StartsWith("重新连接(O)", StringComparison.Ordinal))
+            && terminalContextHeaders.Any(h => h.StartsWith("复制(C)", StringComparison.Ordinal))
+            && terminalContextHeaders.Any(h => h.StartsWith("粘贴(P)", StringComparison.Ordinal))
+            && terminalContextHeaders.Any(h => h.StartsWith("粘贴选择内容(E)", StringComparison.Ordinal))
+            && terminalContextHeaders.Any(h => h.StartsWith("全选(A)", StringComparison.Ordinal))
+            && terminalContextHeaders.Any(h => h.StartsWith("查找(F)...", StringComparison.Ordinal))
+            && terminalContextHeaders.Any(h => h.StartsWith("发送中断(B)", StringComparison.Ordinal))
+            && terminalContextHeaders.Any(h => h.StartsWith("清屏(N)", StringComparison.Ordinal))
+            && terminalContextHeaders.Any(h => h.StartsWith("全屏(U)", StringComparison.Ordinal))
+            && terminalContextHeaders.Any(h => h.StartsWith("当前会话属性(R)", StringComparison.Ordinal))
+            && terminalContextItems.First(item => item.Header.StartsWith("传输(T)", StringComparison.Ordinal)).Children?.Any() == true
+            && terminalContextItems.First(item => item.Header.StartsWith("清屏(N)", StringComparison.Ordinal)).Children?.Count == 3,
+            string.Join("、", terminalContextHeaders));
+        Check("终端右键菜单的无选区项同步灰显（没有选区时复制和粘贴选择内容不可用）",
+            !_workspace.CanCopy
+            && terminalContextItems.First(item => item.Header.StartsWith("复制(C)", StringComparison.Ordinal)).IsEnabled == false
+            && terminalContextItems.First(item => item.Header.StartsWith("粘贴选择内容(E)", StringComparison.Ordinal)).IsEnabled == false,
+            $"当前有选区={_workspace.CanCopy}");
         Press("esc");
         // 状态清掉之后遮罩要到下一帧才从界面上撤掉：等它真的没了再往下点
         if (!await Until(() => Find(e => e.HasClass("sh-context-backdrop")) is null, 3000, "等右键菜单关掉")) return;
@@ -1227,6 +2092,45 @@ public sealed class UiProbe
         await Ui();
         Check("Esc 清掉查找高亮（顶部查找栏保留）", session.SearchState == (0, 0), $"{session.SearchState.Current} / {session.SearchState.Total}");
         Check("清掉查找后焦点回到终端", _root.FocusManager.FocusedElement is DrawingSurfaceElement, Describe(_root.FocusManager.FocusedElement));
+
+        // 12b1. 查找栏：清除条件与关闭整栏分开；隐藏后查找命令先显示再聚焦；简洁布局里也能退出查找
+        Press("ctrl+shift+f");
+        if (!await Until(() => _root.FocusManager.FocusedElement is InputElement, 3000, "等终端查找栏再次聚焦")) return;
+        Type("回显");
+        if (!await Until(() => session.SearchState == (1, 2), 3000, "等终端查找有匹配")) return;
+        var findBarElement = Find(e => e.HasClass("sh-findbar"));
+        var clearTerminalFind = findBarElement is null ? null : Find(findBarElement, e => e.HasClass("sh-findbar-button") && e.GetAttribute("title") == "清除查找");
+        if (clearTerminalFind is null) { Add("查找栏的清除按钮（终端）", false, "没找到"); return; }
+        _root.Input.DispatchClick(clearTerminalFind);
+        if (!await Until(() => session.SearchState == (0, 0) && Find(e => e.HasClass("sh-findbar")) is not null, 3000, "等清除终端查找条件")) return;
+        var closeTerminalFind = Find(e => e.HasClass("sh-findbar-close"));
+        if (closeTerminalFind is null) { Add("查找栏的关闭按钮（终端）", false, "没找到"); return; }
+        _root.Input.DispatchClick(closeTerminalFind);
+        if (!await Until(() => !_workspace.FindBarVisible.Value && Find(e => e.HasClass("sh-findbar")) is null, 3000, "等关闭整条终端查找栏")) return;
+        await Task.Delay(120);
+        await Ui();
+        _workspace.RunCommand(ShellCommands.Find);
+        if (!await Until(() => _workspace.FindBarVisible.Value && Find(e => e.HasClass("sh-findbar")) is not null, 3000, "等查找命令重新显示终端查找栏")) return;
+        await Task.Delay(150);
+        await Ui();
+        Check("终端查找栏区分清除条件与关闭整栏，隐藏后查找命令先显示再聚焦",
+            _root.FocusManager.FocusedElement is InputElement && Find(e => e.HasClass("sh-findbar")) is { } reopenedTerminalFind
+            && Find(reopenedTerminalFind, e => e == _root.FocusManager.FocusedElement) is not null,
+            Describe(_root.FocusManager.FocusedElement));
+        _workspace.RunCommand(ShellCommands.SimpleLayout);
+        await Task.Delay(200);
+        await Ui();
+        _workspace.RunCommand(ShellCommands.Find);
+        if (!await Until(() => _workspace.FindBarVisible.Value && Find(e => e.HasClass("sh-findbar")) is not null && _root.FocusManager.FocusedElement is InputElement, 3000, "等简洁布局里显示终端查找栏")) return;
+        Press("esc");
+        await Task.Delay(150);
+        await Ui();
+        Check("简洁布局模式下也能显示查找栏并退出查找回到终端",
+            _workspace.SimpleLayout.Value && session.SearchState == (0, 0) && _root.FocusManager.FocusedElement is DrawingSurfaceElement,
+            Describe(_root.FocusManager.FocusedElement));
+        _workspace.RunCommand(ShellCommands.SimpleLayout);
+        await Task.Delay(200);
+        await Ui();
 
         // 12b2. 撰写栏：Alt+I 打开并把焦点放进输入框；输入文字点发送，远端回显，输入框清空；关闭后焦点回终端
         Press("alt+i");
@@ -1600,6 +2504,9 @@ public sealed class UiProbe
             && _workspace.Shortcuts.Find(PhysicalKey.KeyO, "o", KeyModifiers.Alt) is null;
         Check("按键映射对话框：确定后写进设置、立即生效", mappedInSettings && mappedLive,
             mappedInSettings ? "设置文件里是 Ctrl+Alt+O" : "设置文件里没有保存新映射");
+        Check("修改按键映射后工具栏悬停提示跟着更新",
+            Find(e => e.HasClass("sh-toolbutton") && !e.HasClass("sh-toolarrow") && (e.GetAttribute("title") ?? "").StartsWith("打开 (Ctrl+Alt+O)", StringComparison.Ordinal)) is not null,
+            Find(e => e.HasClass("sh-toolbutton") && !e.HasClass("sh-toolarrow") && (e.GetAttribute("title") ?? "").StartsWith("打开 (", StringComparison.Ordinal))?.GetAttribute("title") ?? "没找到打开按钮");
 
         _workspace.RunCommand(ShellCommands.OpenKeyMap);
         if (!await Until(() => _workspace.Dialogs.Current.Peek() is KeyMapDialog, 3000, "等按键映射对话框再打开")) return;
@@ -1617,8 +2524,9 @@ public sealed class UiProbe
         var restoredSettings = MyShell.Core.Config.AppSettings.Load(_workspace.Paths.Settings);
         Check("按键映射对话框：恢复默认后设置清空、默认按键重新生效",
             !_workspace.Settings.Shortcuts.ContainsKey(ShellCommands.OpenSession) && !restoredSettings.Shortcuts.ContainsKey(ShellCommands.OpenSession)
-            && _workspace.Shortcuts.Find(PhysicalKey.KeyO, "o", KeyModifiers.Alt)?.Id == ShellCommands.OpenSession,
-            "Alt+O 重新打开会话");
+            && _workspace.Shortcuts.Find(PhysicalKey.KeyO, "o", KeyModifiers.Alt)?.Id == ShellCommands.OpenSession
+            && Find(e => e.HasClass("sh-toolbutton") && !e.HasClass("sh-toolarrow") && (e.GetAttribute("title") ?? "").StartsWith("打开 (Alt+O)", StringComparison.Ordinal)) is not null,
+            "Alt+O 重新打开会话，工具栏提示也恢复成 Alt+O");
 
         // 12f2. 用户密钥管理器：打开，生成一把新密钥，列表里出现且密钥目录里有 OpenSSH 私钥和 .pub 公钥；复制公钥；关闭
         _workspace.RunCommand(ShellCommands.ManageUserKeys);
@@ -1719,7 +2627,7 @@ public sealed class UiProbe
         // 12g. 本地终端（Xshell 的「新建终端」）：菜单命令打开一个本地终端标签，等提示符出来后敲命令，
         //      本机的命令行程序收到并回显。验证完关掉这个标签并切回原来的标签，后面的标签序号与关闭确认不受影响
         int tabsBeforeLocal = _workspace.Tabs.Value.Count;
-        _workspace.RunCommand(ShellCommands.NewTerminal);
+        _workspace.RunCommand(ShellCommands.NewLocalTerminal);
         if (!await Until(() => _workspace.Tabs.Value.Count == tabsBeforeLocal + 1
             && _workspace.ActiveTab?.Connection is MyShell.Core.Local.LocalShellConnection, 3000, "等本地终端标签打开")) return;
         var localTab = _workspace.ActiveTab!;
@@ -1740,9 +2648,13 @@ public sealed class UiProbe
             Log("焦点元素：" + Describe(_root.FocusManager.FocusedElement) + "，连接状态 " + localTab.State.Value);
             return;
         }
-        Check("菜单命令「新建终端」打开本地终端标签，键盘输入送到本机命令行并回显",
+        Check("菜单命令「新建本地终端」打开本地终端标签，键盘输入送到本机命令行并回显",
             localTab.Connection is MyShell.Core.Local.LocalShellConnection && localSession.Sender is not null,
             "echo 本地终端-成功：命令行一次，本机输出一次");
+        Check("本地终端标签下：新建终端可用、新建文件传输灰显（不能悄悄换成文件页或本机）",
+            Find(e => e.HasClass("sh-toolbutton") && (e.GetAttribute("title") ?? "").StartsWith("新建终端", StringComparison.Ordinal)) is { } localRed && !localRed.HasClass("is-disabled")
+            && Find(e => e.HasClass("sh-toolbutton") && (e.GetAttribute("title") ?? "").StartsWith("新建文件传输", StringComparison.Ordinal)) is { } localGreen && localGreen.HasClass("is-disabled"),
+            "新建终端可用 / 新建文件传输灰显");
         await Task.Delay(250);
         await Ui();
         Shot("12-local-terminal");
@@ -2000,7 +2912,14 @@ public sealed class UiProbe
         Check("导入向导列出了机器上的 Xshell / Xftp", sources.Count > 0, string.Join("、", sources.Select(s => $"{s.Label} {s.FileCount} 个")));
         if (sources.Count == 0) { _workspace.Dialogs.Dismiss(); return; }
 
-        Element? FindButton(string caption) => Find(e => (e.Role == Role.Button || e.HasClass("aw-button")) && e.IsVisible && e.TextContent.Trim() == caption);
+        Element? FindButton(string caption)
+        {
+            // 有对话框开着时先在对话框内容里找，免得点到窗口里同名按钮（例如查找栏的「关闭」）
+            var dialog = Find(e => e.HasClass("aw-dialog-content") && e.IsVisible);
+            if (dialog is not null && Find(dialog, e => (e.Role == Role.Button || e.HasClass("aw-button")) && e.IsVisible && e.TextContent.Trim() == caption) is { } inside)
+                return inside;
+            return Find(e => (e.Role == Role.Button || e.HasClass("aw-button")) && e.IsVisible && e.TextContent.Trim() == caption);
+        }
         var importButton = FindButton("导入(I)");
         if (importButton is null) { Add("找到向导里的「导入」按钮", false, "没找到"); return; }
         _root.Input.DispatchClick(importButton);
@@ -2181,6 +3100,17 @@ public sealed class UiProbe
                     "esc" => PhysicalKey.Escape,
                     "insert" => PhysicalKey.Insert,
                     "pause" => PhysicalKey.Pause,
+                    "space" => PhysicalKey.Space,
+                    "up" => PhysicalKey.ArrowUp,
+                    "down" => PhysicalKey.ArrowDown,
+                    "left" => PhysicalKey.ArrowLeft,
+                    "right" => PhysicalKey.ArrowRight,
+                    "home" => PhysicalKey.Home,
+                    "end" => PhysicalKey.End,
+                    "backspace" => PhysicalKey.Backspace,
+                    "delete" => PhysicalKey.Delete,
+                    "pageup" => PhysicalKey.PageUp,
+                    "pagedown" => PhysicalKey.PageDown,
                     _ => part.Length >= 2 && part[0] is 'f' or 'F' && int.TryParse(part[1..], out int function) && function is >= 1 and <= 12
                         ? (PhysicalKey)((int)PhysicalKey.F1 + function - 1)
                         : part.Length == 1 && char.IsAsciiDigit(part[0]) ? (PhysicalKey)((int)PhysicalKey.Digit0 + (part[0] - '0'))

@@ -264,7 +264,7 @@ public sealed class TransferQueueTests
 
             // 没选中文件时：按钮不可用，点了只给提示
             Assert.False(state.CanUpload);
-            Assert.Null(state.UploadSelected());
+            Assert.Null(await state.UploadSelectedAsync(ct));
             Assert.Contains("先在本地一栏选中一个文件", workspace.Notice.Value);
 
             // 选中本地文件：可以上传；把队列面板先收起来，入队后应当自动展开
@@ -273,7 +273,7 @@ public sealed class TransferQueueTests
             state.Transfer.Expanded.Value = false;
             var uploaded = new TaskCompletionSource<TransferTask>(TaskCreationOptions.RunContinuationsAsynchronously);
             state.Transfer.Finished += task => { if (task.Direction == TransferDirection.Upload) uploaded.TrySetResult(task); };
-            string? uploadId = state.UploadSelected();
+            string? uploadId = await state.UploadSelectedAsync(ct);
             Assert.NotNull(uploadId);
             Assert.True(state.Transfer.Expanded.Value);
             TransferTask uploadTask = await uploaded.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
@@ -294,7 +294,7 @@ public sealed class TransferQueueTests
             Assert.True(state.CanDownload);
             var downloaded = new TaskCompletionSource<TransferTask>(TaskCreationOptions.RunContinuationsAsynchronously);
             state.Transfer.Finished += task => { if (task.Direction == TransferDirection.Download) downloaded.TrySetResult(task); };
-            string? downloadId = state.DownloadSelected();
+            string? downloadId = await state.DownloadSelectedAsync(ct);
             Assert.NotNull(downloadId);
             TransferTask downloadTask = await downloaded.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
             Assert.Equal(TransferStatus.Done, downloadTask.Status);
@@ -548,6 +548,12 @@ public sealed class TransferQueueTests
             sender.Bytes.Clear();
             state.OpenInTerminal("/it's");
             Assert.Equal("cd '/it'\\''s'\r", sender.Text);
+            // 终端最后一行不是命令提示符（看起来正在运行程序）：只切焦点，不盲发按键
+            sender.Bytes.Clear();
+            host.Session.Feed(System.Text.Encoding.UTF8.GetBytes("\x1b[2J\x1b[Hstill running"));
+            state.OpenInTerminal("/docs");
+            Assert.Equal("", sender.Text);
+            Assert.Contains("没有发送", workspace.Notice.Value);
         }
         finally
         {

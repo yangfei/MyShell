@@ -241,7 +241,8 @@ namespace XtermSharp.Net
 			//   4 - Change Color Number()
 			//   5 - Change Special Color Number
 			//   6 - Enable/disable Special Color Number c
-			//   7 - current directory? (not in xterm spec, see https://gitlab.com/gnachman/iterm2/issues/3939)
+			//   7 - current directory (file://host/path, used by most modern shells)
+			parser.SetOscHandler(7, SetCurrentDirectory);
 			//  10 - Change VT100 text foreground color to Pt.
 			//  11 - Change VT100 text background color to Pt.
 			//  12 - Change text cursor color to Pt.
@@ -590,6 +591,23 @@ namespace XtermSharp.Net
 		///   Proxy to set window title.
 		/// </summary>
 		/// <param name="data"></param>
+		void SetCurrentDirectory(string data)
+		{
+			if (string.IsNullOrEmpty(data)) return;
+			string value = data.Trim();
+			if (value.StartsWith("file://", StringComparison.OrdinalIgnoreCase))
+			{
+				string rest = value[7..];
+				int slash = rest.IndexOf('/');
+				if (slash < 0) return;
+				value = rest[slash..];
+			}
+			if (!value.StartsWith('/')) return;
+			// percent-decode UTF-8 sequences (spaces, non-ASCII names)
+			try { value = Uri.UnescapeDataString(value); } catch (Exception) { }
+			terminal.SetCurrentDirectory(value);
+		}
+
 		void SetTitleAndIcon(string data)
 		{
 			terminal.SetTitle(data ?? string.Empty);

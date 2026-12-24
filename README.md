@@ -14,10 +14,11 @@ capabilities of **Xshell** and **Xftp** together in a single program, for person
 It is written in C# on **.NET 11**, and its UI is built with
 [AwAUI](https://www.nuget.org/packages/AwAUI.Desktop.App) — a pure C#, self-drawn UI framework with Direct3D 11 acceleration.
 
-The interface and keyboard habits follow the Chinese editions of Xshell 8 / Xftp: seven top-level menus
-(File, Edit, View, Tools, Tabs, Window, Help), grouped toolbar buttons with drop-downs, a full-width session bar,
-a hint bar, a top find bar, numbered tabs with a blue active tab, and a status bar with terminal size and CAP / NUM —
-plus the session manager with a folder tree, dialogs, the shortcut table, importing existing Xshell / Xftp sessions,
+The interface and keyboard habits follow the Chinese editions of Xshell 8 / Xftp: terminal and file pages each use their own
+complete set of menus, toolbar and shortcuts (file pages use File, Edit, View, Commands, Tools, Window, Help), red/green
+New Terminal / New File Transfer buttons, grouped toolbar buttons with drop-downs, a full-width session bar, an optional link bar,
+a top find bar, numbered tabs with a blue active tab, and a status bar with terminal size and CAP / NUM —
+plus the session chooser dialog, session manager with a folder tree, dialogs, the shortcut table, importing existing Xshell / Xftp sessions,
 and the modern terminal essentials (compose bar, quick commands, logging, color schemes and highlighting).
 
 > **Status: development (pre-release).** Features are still being completed and polished. Some protocols and details have
@@ -25,7 +26,7 @@ and the modern terminal essentials (compose bar, quick commands, logging, color 
 
 ## Interface
 
-![MyShell main window in Xshell 8 style: menu bar, toolbar, session bar, hint bar, find bar, tab bar and status bar, with error / warn highlighted in the SSH terminal](docs/screenshots/terminal.png)
+![MyShell main window in Xshell 8 style: menu bar, toolbar, session bar, find bar, tab bar and status bar, with error / warn highlighted in the SSH terminal](docs/screenshots/terminal.png)
 
 | Four-pane layout | File transfer (Xftp-style, two panes) |
 | --- | --- |
@@ -63,16 +64,23 @@ The UI language is **Simplified Chinese** (matching the Xshell / Xftp Chinese ed
 - **Terminal emulation**: [XtermSharp.Net](https://github.com/sokol-44/XtermSharp.Net) (MIT) sources with additions — CJK wide characters,
   true color, scrollback, reflow on resize; rendered with AwAUI (Direct3D 11); selection copy, right/middle-click paste,
   bracketed paste, an always-visible top "Find in terminal" bar (`Ctrl+Shift+F` to focus; case / whole-word / regex, previous / next, match count), compose bar.
-- **Xshell 8-style layout**: seven top-level menus (File, Edit, View, Tools, Tabs, Window, Help), a grouped toolbar with drop-downs
-  (new / open session, disconnect / reconnect, session properties, find, encoding, font, color schemes, highlight sets, full screen,
-  key map, compose bar, logging, quick commands, scripts, new terminal / file transfer, layout direction), a full-width session bar
-  (type `user@host:port` and press Enter, or use its drop-down of sessions), a hint bar, numbered tabs with status dots and close buttons
-  (plus new-tab, scroll buttons and an all-tabs drop-down), and a status bar showing terminal size, cursor position, session count and CAP / NUM.
-  Like Xshell 8, the left session manager starts collapsed — open it from the toolbar, `Alt+O`, or View → Session Manager.
+- **Xshell 8 / Xftp 8-style layout**: seven terminal top-level menus (File, Edit, View, Tools, Tabs, Window, Help), a grouped toolbar with drop-downs
+  (new / open session, disconnect / reconnect, session properties, copy / paste / find, color scheme / encoding / font,
+  new terminal / new file transfer, full screen, key map / highlight sets / run script, start / stop logging, new tab group / arrange),
+  a full-width session bar (type a saved session name, `user@host:port`, or `sftp://host/path` and press Enter; the left button opens
+  the session chooser dialog and the right arrow lists sessions), an optional link bar, numbered tabs with status dots and close buttons
+  (plus new-tab, scroll buttons and an all-tabs drop-down; double-clicking blank tab-bar space opens a local terminal),
+  and a status bar showing terminal size, cursor position, session count and CAP / NUM. Switching tabs switches the whole set of menus,
+  toolbar and shortcuts; like Xshell 8, the left session manager starts collapsed — open it from the toolbar, `Alt+O`, or View → Session Manager.
 - **Appearance and efficiency**: color scheme manager, highlight sets, key map, options dialog, 12 quick commands
-  (`Ctrl+F1`–`Ctrl+F12`; the quick command bar is hidden by default — enable it from View → Quick Command Bar),
-  toolbar pickers for encoding, font (family, style, size) and layout (right, bottom, top, left);
-  multi-pane layouts (single / two columns / two rows / 2×2 / full-screen multi-pane), compact layout, full screen, always on top, tab manager.
+  (`Ctrl+F1`–`Ctrl+F12`; the quick command bar is hidden by default — enable it from View → Quick Commands),
+  toolbar pickers for encoding and font (family, style, size), the compose bar under View, and New Tab Group (right, bottom, top, left)
+  and Arrange menus; multi-pane layouts (single / two columns / two rows / 2×2 / full-screen multi-pane), compact layout, full screen,
+  always on top, tab manager.
+- **Menus and keyboard**: the menu bar supports `Alt` + mnemonic letters, arrow keys into and out of submenus, Enter to confirm and
+  `Esc` to close one menu level at a time; toolbar drop-downs and context menus support the same navigation, submenus, check marks and
+  disabled items, and return focus to the control that opened them. Shortcut text in menus, context menus and toolbar tooltips follows
+  the Key Map settings.
 - **Logging**: manual start / stop, per-session auto start, timestamps, control sequences, open log file or folder.
 - **ZMODEM**: receive / send from the menu; received files go to `Documents\MyShell\Downloads`.
 - **Security and keys**: passwords and key passphrases are protected with Windows DPAPI by default, optional master password;
@@ -80,10 +88,16 @@ The UI language is **Simplified Chinese** (matching the Xshell / Xftp Chinese ed
 
 ### File transfer (Xftp style)
 
-- SFTP (reusing the terminal's SSH connection — `Ctrl+Alt+F` — or opened in a file tab) and FTP / FTPS file tabs, two panes (local left, remote right).
-- Navigation: back / forward / up / refresh, path bar, bookmarks for local and remote folders.
-- Upload / download, transfer queue pane, progress and status, retry on failure, resume, clear completed.
-- Remote file operations: open folder, delete, change permissions, edit in Notepad and upload (as available in the UI).
+- SFTP (reusing the terminal's SSH connection — `Ctrl+Alt+F` — or opened in a file tab) and FTP / FTPS file tabs, two panes (local left, remote right);
+  when the terminal reports its working directory through OSC 7, opening file transfer starts at that remote directory.
+- File pages have their own Xftp-style menus (File, Edit, View, Commands, Tools, Window, Help), toolbar (transfer left / right, open session,
+  open selected item, red terminal, green file transfer, local tab, return to terminal, etc.) and shortcut table, switched as a whole with the terminal page.
+- Navigation: back / forward / up / refresh, path bar, bookmarks for local and remote folders; the file list supports arrow-key movement,
+  Enter to open, multi-selection and `Ctrl+C` / `Ctrl+V` file copy and paste.
+- Upload / download, transfer queue pane, progress and status, retry on failure, resume; existing destination names are confirmed before
+  overwriting, and "Clear completed" removes only completed records while keeping failed and cancelled tasks for retry.
+- Remote file operations: edit in Notepad and upload, copy path, change permissions, open in terminal, return to terminal; if the source
+  terminal disconnects, the file page shows the disconnected state and can reconnect.
 
 ### Remote Desktop (RDP)
 
@@ -200,8 +214,13 @@ Security issues: please report them privately as described in [SECURITY.md](SECU
   `Session` / `Screen` / `Dialog` members only; a JavaScript infinite loop keeps its background thread busy.
 - **Master password**: it re-encrypts saved passwords and key passphrases only; other session fields, color schemes and scripts are not encrypted;
   a forgotten master password means the encrypted credentials are lost; three wrong attempts at startup exit the program.
-- **Not implemented yet**: a few menu items / shortcuts (return to local prompt, transparency, focus compose pane, help topics, about) only show a notice;
-  Kerberos, PKCS#11 hardware keys, X11 forwarding and SSH1 are out of scope.
+- **Not implemented yet**: a few menu items / shortcuts (return to local prompt, transparency, focus compose pane) are still not implemented;
+  Help and About dialogs are available. Folder synchronisation, scheduled tasks, export and Explorer drag and drop are not implemented.
+- **Terminal working directory**: positioning a file page at the terminal's current directory relies on the shell reporting it through OSC 7;
+  otherwise the file page opens the session's configured start directory or the file channel default and reports the actual location in the notice bar.
+- **File-page shortcuts**: the Xftp shortcut table applies while the file list has focus — `Ctrl+Shift+F` copies the selected path,
+  `Ctrl+Shift+R` copies the current folder path, `Ctrl+F` searches the file list, `F5` refreshes the focused pane, `Alt+←/→` go back / forward,
+  `Ctrl+C/V` copy/paste file items, `Ctrl+E` edits with Notepad, `Ctrl+D` disconnects, and `Ctrl+Alt+T/F` open a terminal / file transfer.
 - **Character encoding**: the toolbar encoding picker stores the choice in the current session / global settings, but terminal decoding is still UTF-8 only,
   so picking GBK or another encoding does not change decoding yet.
 

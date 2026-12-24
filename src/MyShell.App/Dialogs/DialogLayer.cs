@@ -2,6 +2,7 @@ using AwAUI.Controls;
 using AwAUI.UI;
 using SelectableTextBlock = AwAUI.UI.SelectableTextBlock;
 using MyShell.App.Shell;
+using MyShell.Core.Sessions;
 using MyShell.Core.Ssh;
 using ButtonCtl = AwAUI.Controls.Button;
 using CheckBoxCtl = AwAUI.Controls.CheckBox;
@@ -13,10 +14,35 @@ namespace MyShell.App.Dialogs;
 /// </summary>
 public sealed partial class DialogLayer : Component
 {
+    Element? _previousFocus;
+    bool _wasOpen;
+
     protected override Node Build()
     {
         var dialogs = Use<WorkspaceStore>().Dialogs;
         var request = dialogs.Current.Value;
+        // 打开对话框前记下焦点所在的控件，对话框关掉（取消或确认）后回到发起操作的控件
+        if (request is not null)
+        {
+            if (!_wasOpen)
+            {
+                _wasOpen = true;
+                _previousFocus = Root?.FocusManager.FocusedElement;
+            }
+        }
+        else if (_wasOpen)
+        {
+            _wasOpen = false;
+            var target = _previousFocus;
+            _previousFocus = null;
+            if (target is { IsVisible: true, IsFocusable: true })
+            {
+                Root?.RequestAfterLayout(() =>
+                {
+                    if (Root?.FocusManager.FocusedElement is null && target.IsVisible && target.IsFocusable) target.Focus();
+                });
+            }
+        }
         var host = new DialogHost
         {
             Title = request?.Title ?? "",
@@ -35,6 +61,7 @@ public sealed partial class DialogLayer : Component
             InteractiveDialog interactive => new InteractiveForm(interactive) { Key = request },
             HostKeyDialog hostKey => new HostKeyForm(hostKey) { Key = request },
             InputDialog input => new InputForm(input) { Key = request },
+            SessionChooserDialog chooser => new SessionChooserForm(chooser) { Key = request },
             ConfirmDialog confirm => new ConfirmForm(confirm) { Key = request },
             MessageDialog message => new MessageForm(message) { Key = request },
             ScriptsDialog scripts => new ScriptsForm(scripts) { Key = request },
@@ -231,6 +258,95 @@ sealed partial class MessageForm : Component
         Class = "sh-dialog-body",
         Children = { DialogLayer.Buttons((_dialog.YesText, () => _dialog.Submit(true), true)) },
     };
+}
+
+
+/// <summary>会话选择对话框：搜索框、会话列表、本地终端入口和打开/新建/取消按钮；双击会话直接打开。</summary>
+sealed partial class SessionChooserForm : Component
+{
+    readonly SessionChooserDialog _dialog;
+    [State] private string _filter = "";
+    [State] private string? _selectedId;
+
+    public SessionChooserForm(SessionChooserDialog dialog) => _dialog = dialog;
+
+    IEnumerable<SessionEntry> Matches()
+    {
+        string filter = Filter.Trim();
+        return _dialog.Sessions.Where(entry => filter.Length == 0
+            || entry.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)
+            || entry.Host.Contains(filter, StringComparison.OrdinalIgnoreCase)
+            || entry.Folder.Contains(filter, StringComparison.OrdinalIgnoreCase));
+    }
+
+    protected override Node Build()
+    {
+        var body = new Div { Class = "sh-dialog-body sh-chooser" };
+        body.Children.Add(new TextBox
+        {
+            Class = "sh-chooser-search",
+            Watermark = "搜索会话名称、主机或分组",
+            TextChanged = value => Filter = value,
+            OnSubmit = _ => SubmitSelected(),
+        });
+        var list = new Div { Class = "sh-chooser-list" };
+        var sessions = Matches().ToList();
+        if (sessions.Count == 0)
+            list.Children.Add(new Div { Class = "sh-chooser-empty", Children = { new Text(_dialog.Sessions.Count == 0 ? "还没有已保存的会话。" : "没有匹配的会话。") } });
+        foreach (var entry in sessions)
+        {
+            var item = entry;
+            bool selected = item.Id == SelectedId;
+            var row = new Div
+            {
+                Key = item.Id,
+                Class = Cx("sh-chooser-row", ("is-selected", selected)),
+                Role = Role.Button,
+                TabIndex = 0,
+                AriaLabel = item.Name,
+            };
+            row.OnClick = _ => SelectedId = item.Id;
+            row.OnDoubleClick = _ => { SelectedId = item.Id; _dialog.Submit(SessionChoice.For(item)); };
+            row.Children.Add(new Icon(ShellIcons.ForSession(item)) { Key = "icon:" + item.Id, Size = "15px", Class = "sh-chooser-icon" });
+            row.Children.Add(new Div { Class = "sh-chooser-name", Children = { new Text(item.Name) } });
+            string detail = item.Host.Length > 0 ? $"{(item.UserName.Length > 0 ? item.UserName + "@" : "")}{HostKeyStore.Name(item.Host, item.Port)}" : "";
+            if (item.Folder.Length > 0) detail = item.Folder + (detail.Length > 0 ? "  ·  " + detail : "");
+            row.Children.Add(new Div { Class = "sh-chooser-detail", Children = { new Text(detail) } });
+            list.Children.Add(row);
+        }
+        // 本地终端
+        var localRow = new Div
+        {
+            Key = "local",
+            Class = Cx("sh-chooser-row", ("is-selected", SelectedId == "local")),
+            Role = Role.Button,
+            TabIndex = 0,
+            AriaLabel = "本地终端",
+        };
+        localRow.OnClick = _ => SelectedId = "local";
+        localRow.OnDoubleClick = _ => _dialog.Submit(SessionChoice.Local);
+        localRow.Children.Add(new Icon(ShellIcons.LocalTerminal) { Size = "15px", Class = "sh-chooser-icon" });
+        localRow.Children.Add(new Div { Class = "sh-chooser-name", Children = { new Text("本地终端") } });
+        localRow.Children.Add(new Div { Class = "sh-chooser-detail", Children = { new Text("本机命令行") } });
+        list.Children.Add(localRow);
+        body.Children.Add(list);
+        body.Children.Add(DialogLayer.Buttons(
+            ("打开(O)", SubmitSelected, true),
+            ("新建会话(N)...", () => _dialog.Submit(SessionChoice.New), false),
+            ("取消", _dialog.Cancel, false)));
+        return body;
+    }
+
+    void SubmitSelected()
+    {
+        if (SelectedId == "local")
+        {
+            _dialog.Submit(SessionChoice.Local);
+            return;
+        }
+        var entry = _dialog.Sessions.FirstOrDefault(item => item.Id == SelectedId);
+        if (entry is not null) _dialog.Submit(SessionChoice.For(entry));
+    }
 }
 
 /// <summary>要一段文字。</summary>

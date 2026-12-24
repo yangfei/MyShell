@@ -281,6 +281,74 @@ public static class ShellIcons
         <path d="M12 7.2v6.2M8.9 10.3h6.2" fill="none" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round"/>
         """);
 
+
+    // ----- 工具栏（Xshell 8 / Xftp 8 的标准按钮，以及默认没上栏的常用命令）
+    public static readonly SvgDocument Refresh = Parse("""
+        <path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>
+        """);
+
+    public static readonly SvgDocument TextHighlight = Parse("""
+        <path d="M9 11l-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/>
+        """);
+
+    public static readonly SvgDocument PanePlus = Parse("""
+        <rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/><path d="M15.5 9v6"/><path d="M12.5 12h6"/>
+        """);
+
+    public static readonly SvgDocument ArrangeGrid = Parse("""
+        <rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 12h18"/><path d="M12 4v16"/>
+        """);
+
+    public static readonly SvgDocument LocalTab = Parse("""
+        <rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 20h8"/><path d="M12 18v2"/><path d="M6 9h5"/><path d="M6 13h8"/>
+        """);
+
+    public static readonly SvgDocument TransferLeftBox = Parse("""
+        <rect x="3" y="4" width="18" height="16" rx="2"/><path d="M16 12H8"/><path d="m11 9-3 3 3 3"/>
+        """);
+
+    public static readonly SvgDocument TransferRightBox = Parse("""
+        <rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 12h8"/><path d="m13 9 3 3-3 3"/>
+        """);
+
+    public static readonly SvgDocument ScriptScroll = Parse("""
+        <path d="M19 17V5a2 2 0 0 0-2-2H4"/><path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3"/><path d="m10 9 3 2.5L10 14Z" fill="#2ea44f" stroke="#2ea44f"/>
+        """);
+
+    // 彩色图标：红色旋涡（新建终端）、绿色文件夹带双向箭头（新建文件传输）、带播放 / 停止角标的日志文档
+    public static readonly SvgDocument TerminalRed = ParseColored("""
+        <circle cx="12" cy="12" r="9.2" fill="#e23b2e"/>
+        <path d="M12 5.6a6.4 6.4 0 1 0 6.4 6.4" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M12 8.8a3.2 3.2 0 1 0 3.2 3.2" fill="none" stroke="#ffd6cc" stroke-width="1.8" stroke-linecap="round"/>
+        <circle cx="12" cy="12" r="1.25" fill="#ffffff"/>
+        """);
+
+    public static readonly SvgDocument FileTransferGreen = ParseColored("""
+        <path d="M2.5 7.2a1.8 1.8 0 0 1 1.8-1.8h4.4l1.7 1.8h9.3a1.8 1.8 0 0 1 1.8 1.8v8.8a1.8 1.8 0 0 1-1.8 1.8H4.3a1.8 1.8 0 0 1-1.8-1.8Z" fill="#3fa34d"/>
+        <path d="M8.2 12.2h7.6" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round"/>
+        <path d="m13.2 10 2.4 2.2-2.4 2.2" fill="none" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M15.8 15.6H8.2" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round"/>
+        <path d="m10.8 17.8-2.4-2.2 2.4-2.2" fill="none" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+        """);
+
+    public static readonly SvgDocument LogStart = ParseColored("""
+        <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" fill="#ffffff" stroke="#4a5560" stroke-width="1.7" stroke-linejoin="round"/>
+        <path d="M14 2v4a2 2 0 0 0 2 2h4" fill="none" stroke="#4a5560" stroke-width="1.7" stroke-linejoin="round"/>
+        <path d="M8 12h5" stroke="#4a5560" stroke-width="1.5" stroke-linecap="round"/>
+        <path d="M8 16h3" stroke="#4a5560" stroke-width="1.5" stroke-linecap="round"/>
+        <circle cx="17" cy="16.5" r="4.2" fill="#2ea44f"/>
+        <path d="m15.6 14.4 3.4 2.1-3.4 2.1Z" fill="#ffffff"/>
+        """);
+
+    public static readonly SvgDocument LogStop = ParseColored("""
+        <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" fill="#ffffff" stroke="#4a5560" stroke-width="1.7" stroke-linejoin="round"/>
+        <path d="M14 2v4a2 2 0 0 0 2 2h4" fill="none" stroke="#4a5560" stroke-width="1.7" stroke-linejoin="round"/>
+        <path d="M8 12h5" stroke="#4a5560" stroke-width="1.5" stroke-linecap="round"/>
+        <path d="M8 16h3" stroke="#4a5560" stroke-width="1.5" stroke-linecap="round"/>
+        <circle cx="17" cy="16.5" r="4.2" fill="#d13438"/>
+        <rect x="15.2" y="14.7" width="3.6" height="3.6" rx="0.6" fill="#ffffff"/>
+        """);
+
     /// <summary>会话条目在会话管理器里和标签上用的图标：按协议取彩色的那一套（见 <see cref="ProtocolIcons"/>）。</summary>
     public static SvgDocument ForSession(SessionEntry entry) => ProtocolIcons.For(entry.Protocol);
 }

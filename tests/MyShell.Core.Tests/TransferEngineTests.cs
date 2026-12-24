@@ -536,15 +536,17 @@ public sealed class TransferEngineTests
             Assert.NotNull(engine.Find(runningId));
             Assert.NotNull(engine.Find(queuedId));
 
+            // 已取消（以及失败）的记录保留下来，方便重试；清空已完成只移除完成项
             Assert.True(engine.Cancel(queuedId));
-            Assert.Equal(1, engine.ClearFinished());
-            Assert.Null(engine.Find(queuedId));
+            Assert.Equal(0, engine.ClearFinished());
+            Assert.NotNull(engine.Find(queuedId));
             Assert.NotNull(engine.Find(runningId));
 
             blocking.WriteGate!.Set();
             Assert.True(await WaitUntilAsync(() => engine.Find(runningId)?.Status == TransferStatus.Done, ct));
             Assert.Equal(1, engine.ClearFinished());
-            Assert.Empty(engine.Tasks);
+            Assert.DoesNotContain(engine.Tasks, task => task.Status == TransferStatus.Done);
+            Assert.NotNull(engine.Find(queuedId));
             Assert.Equal(0, engine.ClearFinished());
         }
         finally

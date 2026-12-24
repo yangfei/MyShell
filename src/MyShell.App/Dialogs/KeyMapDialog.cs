@@ -21,7 +21,7 @@ public sealed class KeyMapDialog : DialogRequest<Dictionary<string, string>?>
     /// <param name="current">设置里现有的按键映射；为空时全部按默认表。</param>
     public KeyMapDialog(IReadOnlyDictionary<string, string>? current = null)
     {
-        Title = "按键映射";
+        Title = "按键对应";
         // 按 XshellDefaults 的先后顺序去重：同一个操作（切换标签、快速命令等）只列一次
         var operations = new List<KeyMapOperation>();
         var defaults = new ShortcutMap(ShellCommands.XshellDefaults);

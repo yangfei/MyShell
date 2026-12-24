@@ -149,13 +149,13 @@ public sealed class TransferEngine : IDisposable
         return true;
     }
 
-    /// <summary>清掉已经结束（完成、失败、取消）的任务；返回清掉几个。</summary>
+    /// <summary>清掉已完成的任务（失败和已取消的记录留着，方便重试）；返回清掉几个。</summary>
     public int ClearFinished()
     {
         int removed;
         lock (_gate)
         {
-            removed = _jobs.RemoveAll(job => job.Task.Status is TransferStatus.Done or TransferStatus.Failed or TransferStatus.Cancelled);
+            removed = _jobs.RemoveAll(job => job.Task.Status == TransferStatus.Done);
         }
         if (removed > 0) RaiseChanged();
         return removed;

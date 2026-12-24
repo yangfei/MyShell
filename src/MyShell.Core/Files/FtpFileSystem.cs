@@ -245,6 +245,9 @@ public sealed class FtpFileSystem : IFileSystem, ITransferChannelProvider
         }, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>断开 FTP 连接但保留文件系统对象，下次使用时重新连接。</summary>
+    public void CloseConnection() => Dispose();
+
     public void Dispose()
     {
         FtpClient? client;

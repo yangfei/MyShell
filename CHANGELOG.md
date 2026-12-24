@@ -5,6 +5,58 @@ All notable changes to MyShell are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-24
+
+Terminal and file-transfer interactions are aligned with the Xshell 8 / Xftp 8 checklists: terminal and file pages each use their own
+menus, toolbar and shortcuts, the red/green cross-application buttons work again, menus and context menus are fully keyboard-operable,
+and the file page follows Xftp more closely.
+
+### Added
+
+- Session chooser dialog (Open command, toolbar Open, `Alt+O`, New Tab, and the address-bar session button); double-click or confirm to connect,
+  and cancelling leaves existing tabs unchanged.
+- Address bar opens saved session names directly, lists sessions in its drop-down, and opens `sftp://user@host:port/path` directly in the
+  file view at the given remote path.
+- Optional link bar (View → Toolbar → Link Bar) with an add-current-session button and saved session links.
+- Xftp-style file page: its own menus (File, Edit, View, Commands, Tools, Window, Help), toolbar and shortcut table, including
+  `Ctrl+Shift+F` copy path, `Ctrl+Shift+R` copy folder path, `Ctrl+F` file search, `F5` refresh, `Alt+←/→` back/forward,
+  `Ctrl+C/V` file copy/paste, arrow-key list navigation, blank-area context menus, transfer arrows with source/target tooltips,
+  "Open in Terminal" and "Return to Terminal".
+- Overwrite confirmation before uploading/downloading to an existing name (showing source and target paths); "Clear completed" now keeps
+  failed and cancelled records so they can still be retried, and the summary shows failure counts even when collapsed.
+- Terminal working-directory tracking through OSC 7 when opening file transfer; imported SFTP sessions with a preferred file view open the
+  file view first; file tabs follow their source terminal's connection state; independent FTP file tabs do not pretend to have a terminal.
+- Full keyboard navigation for menus, toolbar drop-downs and context menus (Alt mnemonics, arrow keys, Enter, Escape closes submenus first),
+  focus restoration for popups and dialogs, and toolbar tooltips showing the current shortcut mapping.
+- Help and About dialogs; `F1` opens help.
+
+### Changed
+
+- Main toolbar reordered to match Xshell 8 groups: New/Open, Disconnect/Reconnect, Properties, Copy/Paste/Find, Color scheme/Encoding/Font,
+  red New Terminal, green New File Transfer, Full screen, Key Map/Highlight Sets/Run Script, Start/Stop Logging, New Tab Group/Arrange.
+- New Terminal (red button, Window menu, `Ctrl+Alt+T`) opens a remote terminal for the current session and includes the host in the title
+  instead of silently opening a local terminal; local terminal has its own entry.
+- Disabled states are shared between toolbar buttons, menus and context menus; encoding check marks reflect the effective value;
+  key map is named "按键对应"; the non-functional hint bar is hidden and replaced by the optional link bar.
+- File pages switch menus, toolbar and shortcuts as a whole; "New File Transfer" reuses an existing file tab for the same source session.
+- Closing tabs: Close Others keeps the current file tab and its source terminal; closing a tab that would discard a file page with running
+  transfers asks for confirmation first; cancelling leaves tabs, folders and transfers untouched.
+- Open in Terminal switches to the target terminal and only sends `cd` when the last line looks like a shell prompt; Return to Terminal only
+  changes focus and never changes the working directory.
+- Dialogs, toolbar drop-downs and context menus restore keyboard focus to the control that opened them.
+
+### Fixed
+
+- The red and green temporary-toolbar buttons were bound to color schemes and highlight sets; restored them to New Terminal and New File
+  Transfer with new original icons (red swirl, green folder with bidirectional arrows).
+- Closing another tab from a file page closed the current file page as well; closing a source terminal released its file page and transfer queue
+  without warning.
+- File page search searched the associated terminal; file page shortcuts used terminal bindings; file status areas duplicated both paths and
+  file tabs appeared connected before reading their directory.
+- Transfer queue "Clear completed" deleted failed and cancelled records needed for retry.
+- Duplicate menu mnemonics, keyboard focus loss while navigating menus, stale shortcut text in tooltips and context menus, and focus not
+  returning after cancelling a dialog.
+
 ## [0.3.0] - 2026-12-23
 
 The main window is redrawn to match the Xshell 8 interface, while keeping every existing feature.
@@ -70,7 +122,8 @@ Initial open-source release.
 - SSH terminal with password / private key / keyboard-interactive authentication, host key verification.
 - Session manager with folder tree, Xshell / Xftp session import, 47 Xshell shortcuts, copy and paste, reconnect.
 
-[Unreleased]: https://github.com/yangfei/MyShell/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/yangfei/MyShell/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/yangfei/MyShell/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/yangfei/MyShell/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/yangfei/MyShell/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/yangfei/MyShell/releases/tag/v0.1.0

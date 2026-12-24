@@ -21,7 +21,9 @@ public sealed partial class TransferPanel : Component
         bool expanded = queue.Expanded.Value;
         int active = tasks.Count(task => task.Status is TransferStatus.Queued or TransferStatus.Running);
         int done = tasks.Count(task => task.Status == TransferStatus.Done);
-        bool hasFinished = tasks.Any(task => task.Status is TransferStatus.Done or TransferStatus.Failed or TransferStatus.Cancelled);
+        int failed = tasks.Count(task => task.Status == TransferStatus.Failed);
+        int cancelled = tasks.Count(task => task.Status == TransferStatus.Cancelled);
+        bool hasFinished = done > 0;
 
         var root = new Div { Class = Cx("sh-transfer-panel", ("is-collapsed", !expanded)) };
         var head = new Div
@@ -36,8 +38,10 @@ public sealed partial class TransferPanel : Component
         head.Children.Add(new Div { Class = "sh-transfer-title", Children = { new Text("传输队列") } });
         string summary = tasks.Count == 0
             ? "没有传输任务"
-            : $"共 {tasks.Count} 项，进行中 {active} 项，已完成 {done} 项";
-        head.Children.Add(new Div { Class = "sh-transfer-summary", Children = { new Text(summary) } });
+            : $"共 {tasks.Count} 项，进行中 {active} 项，已完成 {done} 项"
+              + (failed > 0 ? $"，失败 {failed} 项" : "")
+              + (cancelled > 0 ? $"，已取消 {cancelled} 项" : "");
+        head.Children.Add(new Div { Class = Cx("sh-transfer-summary", ("is-bad", failed > 0)), Children = { new Text(summary) } });
         head.Children.Add(new Div { Style = "flex: 1 1 auto;" });
         head.Children.Add(new ButtonCtl
         {
@@ -60,7 +64,7 @@ public sealed partial class TransferPanel : Component
                 list.Children.Add(new Div
                 {
                     Class = "sh-transfer-empty",
-                    Children = { new Text("还没有传输任务。选中文件后点「上传 →」「← 下载」，或者双击文件直接传输。") },
+                    Children = { new Text("还没有传输任务。选中文件后用工具栏的「向左传输」「向右传输」，或者双击文件直接传输。") },
                 });
             }
             foreach (TransferTask task in tasks)

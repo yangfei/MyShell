@@ -1,4 +1,5 @@
 using AwAUI.UI;
+using MyShell.Core.Sessions;
 using MyShell.Core.Ssh;
 
 namespace MyShell.App.Dialogs;
@@ -116,6 +117,22 @@ public sealed class MessageDialog : DialogRequest<bool>
     public string YesText { get; init; } = "确定";
 
     protected override bool CancelledResult => false;
+}
+
+/// <summary>会话选择对话框的结果：已有会话、本地终端，或者新建会话。</summary>
+public sealed record SessionChoice(SessionEntry? Entry, bool LocalTerminal, bool NewSession)
+{
+    public static SessionChoice For(SessionEntry entry) => new(entry, false, false);
+    public static readonly SessionChoice Local = new(null, true, false);
+    public static readonly SessionChoice New = new(null, false, true);
+}
+
+/// <summary>选择一个会话来打开，也可以选本地终端或新建会话。</summary>
+public sealed class SessionChooserDialog : DialogRequest<SessionChoice?>
+{
+    public required IReadOnlyList<SessionEntry> Sessions { get; init; }
+
+    protected override SessionChoice? CancelledResult => null;
 }
 
 /// <summary>向用户要一段文字（例如快速连接时缺的用户名）。</summary>

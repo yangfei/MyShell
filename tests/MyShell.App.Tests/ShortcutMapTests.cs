@@ -227,7 +227,7 @@ public sealed class ShortcutMapTests
     public async Task 按键映射对话框取消时没有结果()
     {
         var dialog = new KeyMapDialog();
-        Assert.Equal("按键映射", dialog.Title);
+        Assert.Equal("按键对应", dialog.Title);
         dialog.Cancel();
         Assert.Null(await dialog.Result);
     }

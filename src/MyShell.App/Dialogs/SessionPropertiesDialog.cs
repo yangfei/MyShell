@@ -441,7 +441,7 @@ public sealed partial class PropertiesForm : Component
                 DialogLayer.Field("双字体(W):", Text(entry.Terminal.WideFontFamily, value => entry.Terminal.WideFontFamily = value.Length > 0 ? value : null, "跟随全局设置（中日韩文字用的字体）", "term-widefont")),
                 DialogLayer.Field("字号(S):", Number(entry.Terminal.FontSize ?? 0, 0, 72, value => entry.Terminal.FontSize = value is > 0 ? value : null, "term-fontsize")),
                 DialogLayer.Field("配色方案(C):", scheme),
-                DialogLayer.Field("高亮集(G):", highlight)),
+                DialogLayer.Field("突出显示集(G):", highlight)),
             Group("终端",
                 DialogLayer.Field("终端类型(T):", Text(entry.Terminal.TerminalType, value => entry.Terminal.TerminalType = value.Length > 0 ? value : null, "xterm-256color", "term-type")),
                 DialogLayer.Field("回滚行数(B):", Number(entry.Terminal.ScrollbackLines ?? 1024, 0, 1000000, value => entry.Terminal.ScrollbackLines = (int)(value ?? 1024), "term-scrollback"))));

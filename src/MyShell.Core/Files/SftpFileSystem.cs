@@ -218,6 +218,9 @@ public sealed class SftpFileSystem : IFileSystem, ITransferChannelProvider
         return mode;
     }
 
+    /// <summary>断开文件传输通道但保留文件系统对象，下次使用时重新打开通道（共用连接时不影响终端）。</summary>
+    public void CloseConnection() => Dispose();
+
     /// <summary>关掉文件传输通道（共用连接时只关自己的子系统通道，终端那条连接不受影响）。</summary>
     public void Dispose()
     {

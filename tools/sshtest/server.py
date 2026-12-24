@@ -184,6 +184,7 @@ class TestServer(paramiko.ServerInterface):
         self.username = ""
         self.size = (80, 24)          # 列, 行
         self.raw_remaining = 0        # 还要原样回显多少字节；0 表示普通模式
+        self.cwd = "/"                # 当前工作目录（cd 命令更新，并通过 OSC 7 告诉客户端）
         self.line = bytearray()      # 行模式下正在拼的一行
         self.pending = b""           # 上一块数据停在一个括号粘贴标记的中间时攒下的那几个字节
         self.finished = False
@@ -483,6 +484,23 @@ class TestServer(paramiko.ServerInterface):
             return False
         elif verb == "clear":
             self.send(channel, "\x1b[2J\x1b[H")
+        elif verb == "cd":
+            target = argument.strip() or "/"
+            if len(target) >= 2 and target[0] == target[-1] and target[0] in ("'", '"'):
+                target = target[1:-1]
+            if not target.startswith("/"):
+                target = (self.cwd.rstrip("/") + "/" + target)
+            parts = []
+            for piece in target.split("/"):
+                if piece in ("", "."):
+                    continue
+                if piece == "..":
+                    if parts:
+                        parts.pop()
+                    continue
+                parts.append(piece)
+            self.cwd = "/" + "/".join(parts)
+            self.send(channel, "\x1b]7;file://localhost" + self.cwd + "\x07")
         elif verb == "title":
             self.send(channel, "\x1b]0;" + argument + "\x07")
         elif verb == "bel":

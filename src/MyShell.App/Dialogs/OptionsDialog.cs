@@ -15,10 +15,10 @@ namespace MyShell.App.Dialogs;
 /// <summary>选项对话框（工具 → 选项）：改全局设置。确定时把改好的设置副本交出去，由工作区保存。</summary>
 public sealed class OptionsDialog : DialogRequest<AppSettings?>
 {
-    public OptionsDialog(AppSettings current)
+    public OptionsDialog(AppSettings current, bool defaultProperties = false)
     {
         Edited = Clone(current);
-        Title = "选项";
+        Title = defaultProperties ? "默认会话属性" : "选项";
     }
 
     /// <summary>正在编辑的那份设置（副本）。</summary>
@@ -150,7 +150,7 @@ public sealed partial class OptionsForm : Component
                 DialogLayer.Field("双字体(W):", Text(settings.Terminal.WideFontFamily, value => settings.Terminal.WideFontFamily = value.Length > 0 ? value : null, "Microsoft YaHei（中日韩文字用的字体）")),
                 DialogLayer.Field("字号(S):", Number(settings.Terminal.FontSize ?? 14, 6, 72, value => settings.Terminal.FontSize = value is > 0 ? value : 14)),
                 DialogLayer.Field("配色方案(C):", scheme),
-                DialogLayer.Field("高亮集(G):", highlight)),
+                DialogLayer.Field("突出显示集(G):", highlight)),
             Group("终端",
                 DialogLayer.Field("终端类型(T):", Text(settings.Terminal.TerminalType, value => settings.Terminal.TerminalType = value.Length > 0 ? value : null, "xterm-256color")),
                 DialogLayer.Field("回滚行数(B):", Number(settings.Terminal.ScrollbackLines ?? 1000, 0, 1000000, value => settings.Terminal.ScrollbackLines = (int)(value ?? 1000))),

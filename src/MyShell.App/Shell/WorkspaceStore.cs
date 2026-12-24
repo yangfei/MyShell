@@ -9,39 +9,69 @@ using MyShell.Core.Security;
 using MyShell.Core.Scripting;
 using MyShell.Core.Sessions;
 using MyShell.Core.Ssh;
+using MyShell.Core.Transfer;
 using MyShell.Core.Transfer.Zmodem;
 using MyShell.TermCore;
 
 namespace MyShell.App.Shell;
 
 /// <summary>右键菜单的一项。<see cref="Action"/> 为空且 <see cref="Header"/> 为空的是分隔线。</summary>
-public sealed record ContextMenuItem(string Header, Action? Action = null, string? Gesture = null, bool? IsChecked = null)
+public sealed record ContextMenuItem(string Header, Action? Action = null, string? Gesture = null, bool? IsChecked = null,
+    IReadOnlyList<ContextMenuItem>? Children = null, bool IsEnabled = true)
 {
     public static readonly ContextMenuItem Separator = new("");
 
-    public bool IsSeparator => Action is null && Header.Length == 0;
+    public bool IsSeparator => Action is null && Header.Length == 0 && Children is null;
+
+    public bool HasChildren => Children is { Count: > 0 };
 }
 
 /// <summary>一个正要显示的右键菜单：菜单项，以及位置（窗口客户区坐标，逻辑像素）。</summary>
 public sealed record ContextMenuModel(IReadOnlyList<ContextMenuItem> Items, double X, double Y);
 
 /// <summary>工具栏下拉菜单里的一项。<see cref="Children"/> 不为空时是个带子菜单的条目（右侧有三角）。</summary>
-public sealed record DropdownItem(string Header, Action? Action = null, string? Gesture = null, bool? IsChecked = null, IReadOnlyList<DropdownItem>? Children = null)
+public sealed record DropdownItem(string Header, Action? Action = null, string? Gesture = null, bool? IsChecked = null,
+    IReadOnlyList<DropdownItem>? Children = null, bool IsEnabled = true, string? AriaLabel = null)
 {
     public static readonly DropdownItem Separator = new("");
 
     public bool IsSeparator => Action is null && Header.Length == 0 && Children is null;
+
+    public bool HasChildren => Children is { Count: > 0 };
 }
 
-/// <summary>工具栏下拉弹出的内容：菜单（Xshell 的按钮下拉）或字体面板（字体、样式、字号三个下拉）。</summary>
+/// <summary>菜单文字里括号中的助记字母，例如「新建(N)...」里的 N；没有时为空。</summary>
+public static class MenuMnemonic
+{
+    public static char? Parse(string? header)
+    {
+        if (string.IsNullOrEmpty(header)) return null;
+        for (int i = header.Length - 1; i >= 0; i--)
+        {
+            if (header[i] != ')') continue;
+            int open = header.LastIndexOf('(', i - 1);
+            if (open < 0) return null;
+            if (i - open == 2 && char.IsAsciiLetterOrDigit(header[open + 1])) return char.ToUpperInvariant(header[open + 1]);
+            return null;
+        }
+        return null;
+    }
+}
+
+/// <summary>菜单栏上一个顶级菜单：标题、展开后的条目，以及它在窗口里的位置（用来把下拉对齐到它下面）。</summary>
+public sealed record MainMenuTop(string Header, IReadOnlyList<DropdownItem> Items, double X, double Y, double Width);
+
+/// <summary>工具栏下拉弹出的内容：菜单（Xshell 的按钮下拉）、菜单栏下拉或字体面板（字体、样式、字号三个下拉）。</summary>
 public enum ToolPopupKind
 {
     Menu,
     Font,
+    MainMenu,
 }
 
 /// <summary>工具栏弹出的下拉菜单或面板以及它的位置（窗口客户区坐标，逻辑像素）。</summary>
-public sealed record ToolPopupModel(ToolPopupKind Kind, double X, double Y, IReadOnlyList<DropdownItem>? Items = null);
+public sealed record ToolPopupModel(ToolPopupKind Kind, double X, double Y, IReadOnlyList<DropdownItem>? Items = null,
+    IReadOnlyList<MainMenuTop>? Tops = null, int ActiveTop = -1);
 
 /// <summary>
 /// 程序的工作区：会话库、打开的标签、各个栏的开关、当前的提示。
@@ -87,6 +117,8 @@ public sealed class WorkspaceStore
         };
         Shortcuts = new ShortcutMap(ShellCommands.XshellDefaults);
         Shortcuts.ApplyOverrides(Settings.Shortcuts);
+        FileShortcuts = new ShortcutMap(ShellCommands.XftpDefaults);
+        FileShortcuts.ApplyOverrides(Settings.Shortcuts);
         ReloadPalettes();
         ReloadHighlightSets();
         Catalog.Value = Sessions.Load();
@@ -113,6 +145,9 @@ public sealed class WorkspaceStore
     public HostKeyStore HostKeys { get; }
     public DialogService Dialogs { get; } = new();
     public ShortcutMap Shortcuts { get; }
+
+    /// <summary>文件页有焦点时用的快捷键表（Xftp 默认表，同一套按键映射覆盖）。</summary>
+    public ShortcutMap FileShortcuts { get; }
 
     /// <summary>平台服务（剪贴板、文件选择器……）。</summary>
     public PlatformServices Platform => Application.Current?.Platform ?? PlatformServices.Detached;
@@ -144,8 +179,14 @@ public sealed class WorkspaceStore
     public State<bool> SessionPanelOpen { get; } = new(false);
     public State<double> SessionPanelWidth { get; } = new(260);
 
-    /// <summary>地址栏下面的提示栏（「要添加当前会话，点击左侧的箭头按钮。」）是否显示。</summary>
-    public State<bool> HintBarVisible { get; } = new(true);
+    /// <summary>地址栏下面的提示栏是否显示（旧版提示条；默认不显示，链接栏暂未提供）。</summary>
+    public State<bool> HintBarVisible { get; } = new(false);
+
+    /// <summary>地址栏下面的链接栏是否显示（查看 → 工具栏 → 链接栏）。</summary>
+    public State<bool> LinkBarVisible { get; } = new(false);
+
+    /// <summary>链接栏里保存的会话编号（按加入顺序）。</summary>
+    public State<IReadOnlyList<string>> LinkIds { get; } = new([]);
 
     /// <summary>标签上显示编号（1、2、3……）。</summary>
     public State<bool> ShowTabNumbers { get; } = new(true);
@@ -209,9 +250,27 @@ public sealed class WorkspaceStore
     /// <summary>请求把焦点放进地址栏；每次加一。</summary>
     public State<int> AddressBarFocusRequest { get; } = new(0);
 
-    // 查找栏（顶部那条「在终端中查找」）
+    // 查找栏（顶部那条「在终端中查找」/「在文件中查找」）
     /// <summary>请求把焦点放进顶部查找栏；每次加一。</summary>
     public State<int> FindFocusRequest { get; } = new(0);
+
+    /// <summary>查找栏是否显示（查看 → 工具栏 → 查找栏）。</summary>
+    public State<bool> FindBarVisible { get; } = new(true);
+
+    /// <summary>终端底部撰写栏是否打开（查看 → 撰写 → 撰写栏）。</summary>
+    public State<bool> ComposeBarVisible { get; } = new(false);
+
+    /// <summary>请求把焦点放进会话标签栏里的当前标签；每次加一。</summary>
+    public State<int> TabBarFocusRequest { get; } = new(0);
+
+    /// <summary>日志开始 / 停止时加一：菜单、按钮、状态栏据此刷新。</summary>
+    public State<int> LoggingVersion { get; } = new(0);
+
+    /// <summary>窗口级的文件剪贴板（Ctrl+C 复制文件项、Ctrl+V 粘贴到另一栏或另一个标签）。</summary>
+    public List<FileClipboardItem> FileClipboard { get; set; } = [];
+
+    /// <summary>文件剪贴板变过一次就加一：工具栏的粘贴按钮据此启用。</summary>
+    public State<int> FileClipboardVersion { get; } = new(0);
 
     // 键盘状态
     /// <summary>大小写锁定或数字锁定变过一次就加一：状态栏据此刷新 CAP / NUM。</summary>
@@ -240,6 +299,76 @@ public sealed class WorkspaceStore
 
     static bool IsLive(WorkspaceTab tab) =>
         tab.State.Value is ConnectionState.Connecting or ConnectionState.Connected or ConnectionState.Reconnecting;
+
+    /// <summary>当前标签是不是文件页（文件页用 Xftp 的菜单、工具栏和快捷键）。</summary>
+    public bool IsFileMode => ActiveTab?.Kind == TabKind.Files;
+
+    /// <summary>文件页是不是只浏览本地磁盘的「本地选项卡」。</summary>
+    public bool IsLocalFilesTab => ActiveTab is { Kind: TabKind.Files, FilesState.IsLocalOnly: true };
+
+    // ----- 能力判断：工具栏按钮、菜单、右键菜单一起用，不能做的动作同步灰显
+
+    public bool CanDisconnect(WorkspaceTab? tab) => tab switch
+    {
+        { Kind: TabKind.Terminal or TabKind.Rdp } => tab.State.Value is ConnectionState.Connected or ConnectionState.Connecting or ConnectionState.Reconnecting,
+        { Kind: TabKind.Files } => tab.FilesState?.CanDisconnect == true,
+        _ => false,
+    };
+
+    public bool CanReconnect(WorkspaceTab? tab) => tab switch
+    {
+        { Kind: TabKind.Terminal or TabKind.Rdp } => tab.State.Value is ConnectionState.Disconnected or ConnectionState.Failed,
+        { Kind: TabKind.Files } => tab.FilesState?.CanReconnect == true,
+        _ => false,
+    };
+
+    /// <summary>当前页面能不能执行「新建终端」（终端/远程桌面按当前会话新建；文件页按来源终端的主机新建）。</summary>
+    public bool CanNewTerminal => ActiveTab switch
+    {
+        { Kind: TabKind.Terminal } tab => tab.Entry.Protocol != SessionProtocol.Rdp,
+        { Kind: TabKind.Rdp } => false,
+        { Kind: TabKind.Files } tab => tab.FilesState?.IsLocalOnly == true || tab.SourceTab is not null || tab.Entry.Protocol is not (SessionProtocol.Ftp or SessionProtocol.Ftps),
+        _ => false,
+    };
+
+    /// <summary>当前页面能不能执行「新建文件传输」（当前有安全外壳协议的终端连接可用）。</summary>
+    public bool CanNewFileTransfer
+    {
+        get
+        {
+            var tab = ActiveTab;
+            if (tab is null) return false;
+            if (tab.Kind == TabKind.Files)
+            {
+                if (tab.FilesState?.IsLocalOnly == true) return false;
+                return tab.SourceTab is { Kind: TabKind.Terminal, Entry.Protocol: SessionProtocol.Ssh } source
+                    && source.State.Value == ConnectionState.Connected;
+            }
+            return tab.Kind == TabKind.Terminal && tab.Entry.Protocol == SessionProtocol.Ssh && tab.State.Value == ConnectionState.Connected;
+        }
+    }
+
+    public bool CanCopy => ActiveTab switch
+    {
+        { Kind: TabKind.Files } tab => tab.FilesState?.ActivePane.SelectedEntries.Count > 0,
+        { Kind: TabKind.Terminal } tab => tab.Connection?.Session.HasSelection == true,
+        _ => false,
+    };
+
+    public bool CanPaste => ActiveTab switch
+    {
+        { Kind: TabKind.Files } tab => tab.FilesState is { IsDisposed: false } files && (files.IsLocalOnly || files.Connection.Value == ConnectionState.Connected),
+        { Kind: TabKind.Terminal } tab => tab.State.Value == ConnectionState.Connected && tab.Connection is not null,
+        _ => false,
+    };
+
+    public bool CanStartLogging(WorkspaceTab? tab) =>
+        tab is { Kind: TabKind.Terminal } && tab.State.Value == ConnectionState.Connected && tab.Connection?.Session is { LogFilePath: null };
+
+    public bool CanStopLogging(WorkspaceTab? tab) =>
+        tab is { Kind: TabKind.Terminal } && tab.Connection?.Session is { LogFilePath: not null };
+
+    public bool IsLogging(WorkspaceTab? tab) => tab is { Kind: TabKind.Terminal } && tab.Connection?.Session?.LogFilePath is not null;
 
     /// <summary>这个会话是否有终端或远程桌面标签正在连接或已经连着（文件标签复用终端连接，不算另一个会话）。</summary>
     public bool IsRunning(SessionEntry entry) => Tabs.Value.Any(tab =>
@@ -441,7 +570,8 @@ public sealed class WorkspaceStore
         {
             tab.Entry = entry;
             tab.SessionName.Value = entry.Name;
-            if (tab.Kind == TabKind.Files) tab.Title.Value = WorkspaceTab.FileTabTitle(entry.Name);
+            tab.Detail = WorkspaceTab.FileTargetText(entry);
+            if (tab.Kind == TabKind.Files && tab.FilesState?.IsLocalOnly != true) tab.Title.Value = WorkspaceTab.FileTabTitle(entry.Name);
             else if (tab.Kind == TabKind.Rdp) tab.Title.Value = entry.Name;
         }
         // 外观、字体、配色、高亮集可能改了：让终端标签重建一次
@@ -595,6 +725,7 @@ public sealed class WorkspaceStore
         // 提问器要拿到标签现在用的条目（属性对话框保存后会换成新的对象）
         var connection = TerminalConnectionHosts.Create(entry, FindSession, Protector, HostKeys, new TabPrompter(this, () => tab?.Entry ?? entry));
         tab = WorkspaceTab.Terminal(entry, connection);
+        tab.Detail = WorkspaceTab.FileTargetText(entry);
         connection.Changed += _ => OnConnectionChanged(tab, connection);
         if (connection is ITunnelHost tunnelHost)
         {
@@ -606,11 +737,110 @@ public sealed class WorkspaceStore
         return tab;
     }
 
-    /// <summary>打开一个本地终端标签（Xshell 的「新建终端」）：用 Windows 伪控制台启动本机的命令行程序。</summary>
+    /// <summary>打开一个本地终端标签（明确标「本地终端」的入口，不借用当前会话）。</summary>
     public WorkspaceTab OpenLocalTerminal()
     {
         var entry = new SessionEntry { Name = "本地终端", Protocol = SessionProtocol.LocalShell };
         return OpenSession(entry);
+    }
+
+    /// <summary>打开一个只浏览本地磁盘的「本地选项卡」。</summary>
+    public WorkspaceTab OpenLocalFilesTab()
+    {
+        var entry = new SessionEntry { Name = "本地浏览", Protocol = SessionProtocol.LocalShell };
+        var files = FilesTabState.LocalOnly(this, LocalFileSystem.DefaultDirectory());
+        var tab = WorkspaceTab.LocalFiles(entry, files);
+        Tabs.Update(tabs => [.. tabs, tab]);
+        ActiveIndex.Value = Tabs.Value.Count - 1;
+        _ = files.InitializeAsync();
+        return tab;
+    }
+
+    /// <summary>
+    /// 按当前会话打开一个新终端（Xshell 的「新建终端」/ 红色按钮 / Ctrl+Alt+T）：终端按自己的会话再开一条连接；
+    /// 文件页按来源终端的主机新建远程终端；本地终端再开一个本地终端；独立的 FTP 文件页和远程桌面没有可用的终端。
+    /// </summary>
+    public WorkspaceTab? OpenTerminalForCurrent()
+    {
+        var active = ActiveTab;
+        if (active is null)
+        {
+            ShowNotice("当前没有会话；请先用「新建」或「打开」选择一个会话。", isError: true);
+            return null;
+        }
+        if (active.Kind == TabKind.Files)
+        {
+            if (active.FilesState?.IsLocalOnly == true) return OpenLocalTerminal();
+            if (active.SourceTab is { } source) return OpenHostTerminal(source.Entry);
+            if (active.Entry.Protocol is SessionProtocol.Ftp or SessionProtocol.Ftps)
+            {
+                ShowNotice("这个文件会话没有对应的终端。", isError: true);
+                return null;
+            }
+            return OpenHostTerminal(active.Entry);
+        }
+        if (active.Kind == TabKind.Rdp)
+        {
+            ShowNotice("远程桌面会话没有对应的终端。", isError: true);
+            return null;
+        }
+        if (active.Entry.Protocol == SessionProtocol.LocalShell) return OpenLocalTerminal();
+        return OpenHostTerminal(active.Entry);
+    }
+
+    /// <summary>按一个会话的配置打开新终端；标题带上主机，方便同名会话之间辨认。</summary>
+    WorkspaceTab OpenHostTerminal(SessionEntry entry)
+    {
+        var tab = OpenSession(entry);
+        if (entry.Host.Length > 0 && !entry.Name.Contains(entry.Host, StringComparison.OrdinalIgnoreCase) && !entry.Name.Contains("@" + entry.Host, StringComparison.OrdinalIgnoreCase))
+        {
+            string title = $"{entry.Name} ({entry.Host})";
+            tab.TitleOverride = title;
+            tab.Title.Value = title;
+        }
+        return tab;
+    }
+
+    /// <summary>
+    /// 打开一个会话首选的文件视图（导入的 SFTP 会话、地址栏的 sftp://）：先建一个终端标签在后台连上同一条连接，
+    /// 连上以后打开用这条连接的文件标签并切到前台；连不上时留在终端标签上显示原因。
+    /// </summary>
+    public Task<WorkspaceTab?> OpenPreferredFilesAsync(SessionEntry entry, string? remoteStart = null)
+    {
+        WorkspaceTab? terminal = null;
+        var connection = TerminalConnectionHosts.Create(entry, FindSession, Protector, HostKeys, new TabPrompter(this, () => terminal?.Entry ?? entry));
+        terminal = WorkspaceTab.Terminal(entry, connection);
+        terminal.Detail = WorkspaceTab.FileTargetText(entry);
+        connection.Changed += _ => OnConnectionChanged(terminal, connection);
+        if (connection is ITunnelHost tunnelHost)
+        {
+            tunnelHost.TunnelsChanged += NotifyTunnelsChanged;
+            tunnelHost.TunnelFailed += PostTunnelFailure;
+        }
+        Tabs.Update(tabs => [.. tabs, terminal]);
+        ActiveIndex.Value = Tabs.Value.Count - 1;
+        ShowNotice($"正在连接 {WorkspaceTab.FileTargetText(entry)}…");
+        return ConnectAndOpenFilesAsync(terminal, entry, remoteStart);
+    }
+
+    async Task<WorkspaceTab?> ConnectAndOpenFilesAsync(WorkspaceTab terminal, SessionEntry entry, string? remoteStart)
+    {
+        ConnectionState state;
+        try { state = await terminal.Connection!.ConnectAsync(80, 24, 640, 384); }
+        catch (Exception error) when (error is not OutOfMemoryException) { state = ConnectionState.Failed; }
+        await ToUi();
+        if (!Tabs.Value.Contains(terminal)) return null;   // 连接期间终端标签被关掉了
+        if (state == ConnectionState.Connected && terminal.Connection?.Connection is { IsConnected: true } connection)
+        {
+            var files = new FilesTabState(this, terminal.Entry, connection, remoteStart);
+            var tab = WorkspaceTab.Files(terminal, files);
+            Tabs.Update(tabs => [.. tabs, tab]);
+            ActiveIndex.Value = Tabs.Value.Count - 1;
+            _ = files.InitializeAsync(fromTerminalDirectory: false);
+            return tab;
+        }
+        ShowNotice("连接失败：" + (terminal.Message.Value ?? "连不上目标主机"), isError: true);
+        return null;
     }
 
     /// <summary>
@@ -653,6 +883,12 @@ public sealed class WorkspaceStore
             _ = files.InitializeAsync();
             return tab;
         }
+        // 导入的会话记录了首选文件视图（SFTP）：先连上同一条连接，再打开文件标签并切到前台
+        if (entry.OpenAs == PreferredView.Files && entry.Protocol == SessionProtocol.Ssh)
+        {
+            _ = OpenPreferredFilesAsync(entry, entry.RemoteDirectory);
+            return Tabs.Value.LastOrDefault();
+        }
         return OpenSession(entry);
     }
 
@@ -663,8 +899,29 @@ public sealed class WorkspaceStore
     /// </summary>
     public WorkspaceTab? OpenFileTransfer()
     {
-        WorkspaceTab? source = ActiveTab;
-        if (source is { Kind: TabKind.Files }) source = source.SourceTab;
+        WorkspaceTab? active = ActiveTab;
+        WorkspaceTab? source = active switch
+        {
+            { Kind: TabKind.Files } fileTab => fileTab.SourceTab,
+            { Kind: TabKind.Terminal } terminalTab => terminalTab,
+            _ => null,
+        };
+        if (active is { Kind: TabKind.Files } current)
+        {
+            if (current.FilesState?.IsLocalOnly == true)
+            {
+                ShowNotice("本地选项卡没有远端连接，不能打开文件传输。", isError: true);
+                return null;
+            }
+            // 文件页点绿色按钮 / 窗口→新建文件传输：返回已有的当前文件标签，不重复建同名标签
+            if (current.SourceTab is null)
+            {
+                ShowNotice("这个文件会话没有可用的终端连接。", isError: true);
+                return null;
+            }
+            Activate(current.Id);
+            return current;
+        }
         if (source is null || source.Kind != TabKind.Terminal)
         {
             ShowNotice("当前没有打开的终端标签，不能新建文件传输。", isError: true);
@@ -680,12 +937,37 @@ public sealed class WorkspaceStore
             ShowNotice("当前终端还没有连上，连上以后才能打开文件传输。", isError: true);
             return null;
         }
-        var files = new FilesTabState(this, source.Entry, connection);
+        // 同一来源终端的文件标签已经开着：切过去，不重复开同名标签
+        var existing = Tabs.Value.FirstOrDefault(tab => tab.Kind == TabKind.Files && tab.SourceTab == source
+            && tab.FilesState is { IsDisposed: false, IsLocalOnly: false });
+        if (existing is not null)
+        {
+            Activate(existing.Id);
+            ShowNotice("已切换到文件传输：" + existing.Title.Value);
+            return existing;
+        }
+        // 终端实时当前目录优先（OSC 7）；取不到时按会话里配置的起始目录，再没有就用文件通道默认目录
+        string currentDirectory = source.Connection?.Session.CurrentDirectory ?? "";
+        bool fromTerminalDirectory = currentDirectory.StartsWith('/');
+        string? remoteStart = fromTerminalDirectory ? currentDirectory : source.Entry.RemoteDirectory;
+        var files = new FilesTabState(this, source.Entry, connection, remoteStart);
         var tab = WorkspaceTab.Files(source, files);
         Tabs.Update(tabs => [.. tabs, tab]);
         ActiveIndex.Value = Tabs.Value.Count - 1;
-        _ = files.InitializeAsync();
+        _ = InitializeFileTabAsync(files, fromTerminalDirectory);
         return tab;
+    }
+
+    async Task InitializeFileTabAsync(FilesTabState files, bool fromTerminalDirectory)
+    {
+        await files.InitializeAsync(fromTerminalDirectory);
+        if (files.IsDisposed) return;
+        string landed = files.Remote.Navigator.CurrentPath;
+        if (landed.Length > 0 && !fromTerminalDirectory && files.Connection.Value == ConnectionState.Connected)
+        {
+            // 没拿到终端实时目录：明确告诉用户实际落点，不假装已经同步
+            ShowNotice($"没有取得终端当前目录，文件传输按实际目录打开：{landed}");
+        }
     }
 
     /// <summary>切换到某个标签。</summary>
@@ -695,36 +977,126 @@ public sealed class WorkspaceStore
         if (index >= 0) ActiveIndex.Value = index;
     }
 
-    public void CloseTab(string tabId) => CloseTabs(Tabs.Value.Where(t => t.Id == tabId));
+    public void CloseTab(string tabId) => RequestCloseTabs(Tabs.Value.Where(t => t.Id == tabId));
 
-    public void CloseOtherTabs(string keepId) => CloseTabs(Tabs.Value.Where(t => t.Id != keepId));
+    /// <summary>
+    /// 关闭其他选项卡：当前页必须保留；当前页是文件标签时，它依赖的来源终端也保留。
+    /// </summary>
+    public void CloseOtherTabs(string keepId)
+    {
+        var tabs = Tabs.Value;
+        var keep = tabs.FirstOrDefault(tab => tab.Id == keepId);
+        if (keep is null) return;
+        var protectedTabs = new HashSet<WorkspaceTab> { keep };
+        if (keep.Kind == TabKind.Files && keep.SourceTab is { } source) protectedTabs.Add(source);
+        RequestCloseTabs(tabs.Where(tab => !protectedTabs.Contains(tab)));
+    }
 
     public void CloseTabsToRight(string tabId)
     {
         var tabs = Tabs.Value;
-        int index = tabs.ToList().FindIndex(t => t.Id == tabId);
-        if (index >= 0) CloseTabs(tabs.Skip(index + 1));
+        int index = tabs.ToList().FindIndex(tab => tab.Id == tabId);
+        if (index < 0) return;
+        // 保留当前页及左边的全部标签；如果某个保留的文件页依赖右边某个终端，那个终端也保留
+        var protectedTabs = tabs.Take(index + 1).ToHashSet();
+        bool changed = true;
+        while (changed)
+        {
+            changed = false;
+            foreach (var tab in tabs)
+            {
+                if (!protectedTabs.Contains(tab) || tab.Kind != TabKind.Files || tab.SourceTab is not { } source) continue;
+                if (protectedTabs.Add(source)) changed = true;
+            }
+        }
+        RequestCloseTabs(tabs.Skip(index + 1).Where(tab => !protectedTabs.Contains(tab)));
     }
 
     /// <summary>关闭所有标签。</summary>
-    public void CloseAllTabs() => CloseTabs(Tabs.Value);
+    public void CloseAllTabs() => RequestCloseTabs(Tabs.Value);
 
-    /// <summary>关掉一批标签。当前标签被关了就切到它右边最近的一个，没有就左边。</summary>
-    void CloseTabs(IEnumerable<WorkspaceTab> closing)
+    bool _closeTabsPromptOpen;
+    HashSet<WorkspaceTab>? _pendingCloseTabs;
+
+    /// <summary>
+    /// 所有关闭入口共用：先算出真正受影响的标签（关来源终端会连带关掉复用它的文件标签），
+    /// 有关联文件页或取消不了的传输任务时先确认；取消后标签、目录、传输都不变。
+    /// </summary>
+    void RequestCloseTabs(IEnumerable<WorkspaceTab> closing)
     {
         var tabs = Tabs.Value;
         var set = closing.ToHashSet();
         if (set.Count == 0) return;
         // 关掉终端标签时，复用它的连接的文件标签一起关掉（文件传输通道随连接一起没了）
-        foreach (var tab in tabs)
-            if (tab.Kind == TabKind.Files && tab.SourceTab is { } source && set.Contains(source)) set.Add(tab);
-        var remaining = tabs.Where(t => !set.Contains(t)).ToList();
+        bool added = true;
+        while (added)
+        {
+            added = false;
+            foreach (var tab in tabs)
+                if (tab.Kind == TabKind.Files && tab.SourceTab is { } source && set.Contains(source) && set.Add(tab)) added = true;
+        }
+        // 被保留的文件页依赖的终端不能悄悄关掉：保留必要的关联标签
+        var remainingTabs = tabs.Where(tab => !set.Contains(tab)).ToList();
+        foreach (var tab in remainingTabs)
+            if (tab.Kind == TabKind.Files && tab.SourceTab is { } source && set.Contains(source)) set.Remove(source);
+        if (set.Count == 0) return;
+        // 会连带丢掉的文件页与正在进行的传输任务数
+        var affectedFiles = set.Where(tab => tab.Kind == TabKind.Files && tab.FilesState is not null).Select(tab => tab.FilesState!).ToList();
+        int activeTasks = affectedFiles.Sum(files => files.Transfer.Tasks.Value.Count(task => task.Status is TransferStatus.Queued or TransferStatus.Running));
+        if (affectedFiles.Count > 0 && activeTasks > 0)
+        {
+            if (_closeTabsPromptOpen)
+            {
+                // 上一个关闭确认还开着：等它关掉以后再走同一套确认，不丢掉这次请求
+                _pendingCloseTabs ??= [];
+                _pendingCloseTabs.UnionWith(set);
+                return;
+            }
+            _ = ConfirmCloseTabsAsync(set, affectedFiles.Count, activeTasks);
+            return;
+        }
+        CloseTabsCore(set);
+    }
+
+    async Task ConfirmCloseTabsAsync(HashSet<WorkspaceTab> set, int filePages, int activeTasks)
+    {
+        _closeTabsPromptOpen = true;
+        try
+        {
+            bool yes = await Dialogs.ShowAsync(new ConfirmDialog
+            {
+                Title = "关闭标签",
+                Description = $"关闭这些标签会影响 {filePages} 个文件页，并取消 {activeTasks} 个正在进行的传输任务。\n确定要关闭吗？",
+                YesText = "关闭",
+                IsDestructive = true,
+            }, CancellationToken.None);
+            await ToUi();
+            if (!yes) return;
+            // 确认期间标签可能已经变了：只关还开着的
+            set.IntersectWith(Tabs.Value);
+            if (set.Count > 0) CloseTabsCore(set);
+        }
+        finally
+        {
+            _closeTabsPromptOpen = false;
+            var pending = _pendingCloseTabs;
+            _pendingCloseTabs = null;
+            if (pending is { Count: > 0 }) RequestCloseTabs(pending.Intersect(Tabs.Value));
+        }
+    }
+
+    /// <summary>真正关掉一批标签。当前标签被关了就切到它右边最近的一个，没有就左边。</summary>
+    void CloseTabsCore(HashSet<WorkspaceTab> set)
+    {
+        var tabs = Tabs.Value;
+        if (set.Count == 0) return;
+        var remaining = tabs.Where(tab => !set.Contains(tab)).ToList();
         foreach (var tab in set)
         {
             CancelZmodem(tab.Id);
             // 关标签不是「会话意外断开」，不要弹断开通知
             tab.DisconnectedByUser = true;
-            // 先关文件传输通道，再关连接（共用连接时释放通道不影响终端，但终端也要关时先收尾更干净）
+            // 先关文件传输通道（队列里还在进行的任务一起取消），再关连接
             tab.FilesState?.Dispose();
             tab.FilesState = null;
             tab.RdpState?.Dispose();
@@ -856,6 +1228,13 @@ public sealed class WorkspaceStore
             }
         }
         tab.State.Value = connection.State;
+        // 复用这条终端连接的文件标签跟着更新连接状态（断开后文件页可以重新连接，不误断别的会话）
+        if (tab.Kind == TabKind.Terminal)
+        {
+            foreach (var filesTab in Tabs.Value)
+                if (filesTab.Kind == TabKind.Files && filesTab.SourceTab == tab && filesTab.FilesState is { } filesState)
+                    filesState.OnSourceConnectionChanged(connection.State, connection.Message);
+        }
         if (ShouldNotifyDisconnect(previous, connection.State, tab.DisconnectedByUser, tab.HasEverConnected))
             NotifySessionDisconnected(tab, connection.Message);
     }
@@ -913,6 +1292,7 @@ public sealed class WorkspaceStore
         {
             string path = LogPaths.Resolve(logging.FilePath, tab.Entry, Paths, DateTime.Now);
             session.StartLogging(path, append: !logging.Overwrite, includeTerminalCode: Settings.LogIncludeTerminalCode, withTimestamps: logging.WithTimestamps);
+            LoggingVersion.Value++;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -920,12 +1300,25 @@ public sealed class WorkspaceStore
         }
     }
 
-    /// <summary>从地址栏连一个没有存进会话库的目标。</summary>
+    /// <summary>
+    /// 从地址栏打开目标：已经保存的会话名（或「分组/会话名」）直接打开那个会话，不再当成新主机问用户名；
+    /// sftp:// 地址识别为文件传输，打开文件界面并定位到地址里的远端路径。
+    /// </summary>
     public async Task ConnectAddressAsync(string text)
     {
-        if (!AddressTarget.TryParse(text, out var target))
+        string input = (text ?? "").Trim();
+        if (input.Length == 0) return;
+        var saved = Catalog.Value.Sessions.FirstOrDefault(entry =>
+            entry.Name.Equals(input, StringComparison.OrdinalIgnoreCase)
+            || (entry.Folder.Length > 0 && (entry.Folder + "/" + entry.Name).Equals(input, StringComparison.OrdinalIgnoreCase)));
+        if (saved is not null)
         {
-            ShowNotice("地址的写法是「用户名@主机:端口」，例如 root@192.168.1.10:22", isError: true);
+            OpenEntry(saved);
+            return;
+        }
+        if (!AddressTarget.TryParse(input, out var target))
+        {
+            ShowNotice("地址的写法是「用户名@主机:端口」、会话名，或 sftp://用户名@主机:端口/路径", isError: true);
             return;
         }
         string? user = target.UserName;
@@ -933,7 +1326,7 @@ public sealed class WorkspaceStore
         {
             user = await Dialogs.ShowAsync(new InputDialog
             {
-                Title = "SSH 用户名",
+                Title = target.IsFileTransfer ? "文件传输用户名" : "SSH 用户名",
                 Label = "用户名(U):",
                 Watermark = "root",
                 Description = $"登录 {target.Host} 用的用户名。",
@@ -941,14 +1334,153 @@ public sealed class WorkspaceStore
             await ToUi();
             if (string.IsNullOrWhiteSpace(user)) return;
         }
-        OpenSession(new SessionEntry
+        var entry = new SessionEntry
         {
             Name = $"{user}@{target.Host}",
             Host = target.Host,
             Port = target.Port,
             UserName = user,
-        });
+        };
+        if (target.IsFileTransfer)
+        {
+            ShowNotice($"正在打开文件传输：{user}@{target.Host}:{target.Port}{target.Path}");
+            await OpenPreferredFilesAsync(entry, target.Path);
+            return;
+        }
+        OpenSession(entry);
     }
+
+    /// <summary>打开会话选择对话框（文件 → 打开、工具栏「打开」、Alt+O、新选项卡、地址栏左图标都用它）。取消不改变已有标签。</summary>
+    public async Task ShowSessionChooserAsync()
+    {
+        var dialog = new SessionChooserDialog
+        {
+            Title = "打开会话",
+            Description = "选择一个已保存的会话打开；也可以打开本地终端或新建会话。",
+            Sessions = Catalog.Value.Sessions.ToList(),
+        };
+        var choice = await Dialogs.ShowAsync(dialog, CancellationToken.None);
+        await ToUi();
+        if (choice is null) return;
+        if (choice.LocalTerminal)
+        {
+            OpenLocalTerminal();
+            return;
+        }
+        if (choice.NewSession)
+        {
+            _ = ShowSessionProperties(null, SelectedFolder.Value);
+            return;
+        }
+        if (choice.Entry is { } entry) OpenEntry(entry);
+    }
+
+    /// <summary>默认会话属性（当前会话属性下拉里的「默认会话」）：改全局默认设置。</summary>
+    async Task ShowDefaultSessionPropertiesAsync()
+    {
+        var result = await Dialogs.ShowAsync(new OptionsDialog(Settings, defaultProperties: true), CancellationToken.None);
+        await ToUi();
+        if (result is not null) ApplySettings(result);
+    }
+
+    /// <summary>产品帮助：终端页和文件页各自定位到对应操作说明。</summary>
+    public void ShowHelp()
+    {
+        string text = IsFileMode
+            ? "MyShell 文件传输帮助\n\n• 左栏是本地文件，右栏是远端文件。\n• 「向右传输」把本地选中的文件上传到远端当前目录；「向左传输」把远端选中的文件下载到本地当前目录。\n• 双击文件夹进入；双击文件按方向直接传输。\n• Ctrl+C / Ctrl+V 复制粘贴文件项，Ctrl+F 搜索当前栏，F5 刷新当前栏，Alt+← / Alt+→ 后退 / 前进。\n• 工具栏红色终端按钮用相同主机会话新建终端；本地选项卡只浏览本地磁盘。"
+            : "MyShell 终端帮助\n\n• 绿色文件传输按钮（Ctrl+Alt+F）用当前终端的安全外壳协议连接打开文件传输；红色终端按钮（Ctrl+Alt+T）用当前会话新建终端。\n• Ctrl+Shift+F 查找终端文本，Alt+I 打开撰写栏，Alt+P 打开当前会话属性。\n• 右侧工具栏可切换编码、字体，或打开配色方案、按键对应、突出显示集。\n• 详细说明见项目仓库 README。";
+        _ = Dialogs.ShowAsync(new MessageDialog { Title = "MyShell 帮助", Description = text }, CancellationToken.None);
+    }
+
+    /// <summary>关于 MyShell：版本与项目信息。</summary>
+    public void ShowAbout()
+    {
+        string version = typeof(WorkspaceStore).Assembly.GetName().Version is { } v ? v.ToString(3) : "0.3.0";
+        string text = $"MyShell {version}\n\nXshell 与 Xftp 合一的开源替代（MIT 许可）。\n项目地址：https://github.com/yangfei/MyShell";
+        _ = Dialogs.ShowAsync(new MessageDialog { Title = "关于 MyShell", Description = text }, CancellationToken.None);
+    }
+
+    /// <summary>把当前活动标签的会话加入链接栏（已经在了就不重复）。</summary>
+    public void AddCurrentLink()
+    {
+        var tab = ActiveTab;
+        if (tab is null)
+        {
+            ShowNotice("当前没有打开的会话。", isError: true);
+            return;
+        }
+        if (tab.Entry.Protocol is SessionProtocol.Ftp or SessionProtocol.Ftps or SessionProtocol.LocalShell)
+        {
+            ShowNotice("这个会话不能加到链接栏。", isError: true);
+            return;
+        }
+        if (LinkIds.Value.Contains(tab.Entry.Id)) return;
+        LinkIds.Value = [.. LinkIds.Value, tab.Entry.Id];
+        ShowNotice($"已添加链接：{tab.SessionName.Value}");
+    }
+
+    public void RemoveLink(string id) => LinkIds.Value = LinkIds.Value.Where(item => item != id).ToList();
+
+    public void OpenLink(string id)
+    {
+        if (FindSession(id) is { } entry) OpenEntry(entry);
+        else
+        {
+            LinkIds.Value = LinkIds.Value.Where(item => item != id).ToList();
+            ShowNotice("这个链接对应的会话已经不存在了。", isError: true);
+        }
+    }
+
+    /// <summary>在打开的 MyShell 窗口之间循环切换（Alt+← / Alt+→、窗口菜单）。</summary>
+    void SwitchWindow(int direction)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            ShowNotice("窗口切换只支持 Windows。");
+            return;
+        }
+        var windows = new List<IntPtr>();
+        EnumWindows((handle, _) =>
+        {
+            if (!IsWindowVisible(handle)) return true;
+            int length = GetWindowTextLengthW(handle);
+            if (length <= 0) return true;
+            var title = new System.Text.StringBuilder(length + 1);
+            GetWindowTextW(handle, title, title.Capacity);
+            if (title.ToString().EndsWith(" - MyShell", StringComparison.Ordinal)) windows.Add(handle);
+            return true;
+        }, IntPtr.Zero);
+        if (windows.Count <= 1)
+        {
+            ShowNotice("没有其他 MyShell 窗口。");
+            return;
+        }
+        int current = windows.IndexOf(MainWindowHandle);
+        if (current < 0) current = 0;
+        int next = ((current + direction) % windows.Count + windows.Count) % windows.Count;
+        ShowWindowAsync(windows[next], 9 /* SW_RESTORE */);
+        SetForegroundWindow(windows[next]);
+    }
+
+    delegate bool EnumWindowsProc(IntPtr handle, IntPtr parameter);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool EnumWindows(EnumWindowsProc callback, IntPtr parameter);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern int GetWindowTextLengthW(IntPtr handle);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern int GetWindowTextW(IntPtr handle, System.Text.StringBuilder text, int maxCount);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool IsWindowVisible(IntPtr handle);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool ShowWindowAsync(IntPtr handle, int command);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool SetForegroundWindow(IntPtr handle);
 
     /// <summary>切换简洁布局模式：进入时记下原来的栏开关并隐藏菜单栏、工具栏、会话管理器和状态栏，退出时恢复原状。</summary>
     public void ToggleSimpleLayout()
@@ -1133,6 +1665,7 @@ public sealed class WorkspaceStore
         CommandRun?.Invoke(id, argument);
         var tab = ActiveTab;
         var session = tab?.Connection?.Session;
+        var files = tab?.FilesState;
         switch (id)
         {
             // 会话与标签
@@ -1141,11 +1674,13 @@ public sealed class WorkspaceStore
                 return true;
             case ShellCommands.OpenSession:
             case ShellCommands.OpenNewTab:
-                SessionPanelOpen.Value = true;
-                SessionSearchFocusRequest.Value++;
+                _ = ShowSessionChooserAsync();
+                return true;
+            case ShellCommands.NewLocalTerminal:
+                OpenLocalTerminal();
                 return true;
             case ShellCommands.NewTerminal:
-                OpenLocalTerminal();
+                OpenTerminalForCurrent();
                 return true;
             case ShellCommands.NewFileTransfer:
                 OpenFileTransfer();
@@ -1162,27 +1697,55 @@ public sealed class WorkspaceStore
             case ShellCommands.ExitApp:
                 ExitRequested?.Invoke();
                 return true;
-            case ShellCommands.SessionProperties when tab is not null:
-                ShowSessionProperties(tab.Orphaned ? null : tab.Entry, tab.Orphaned ? tab.Entry.Folder : null);
+            case ShellCommands.SessionProperties:
+                if (tab is null)
+                {
+                    _ = ShowDefaultSessionPropertiesAsync();
+                    return true;
+                }
+                if (tab.Kind == TabKind.Files && tab.FilesState?.IsLocalOnly == true)
+                {
+                    _ = ShowDefaultSessionPropertiesAsync();
+                    return true;
+                }
+                ShowSessionProperties(tab.Orphaned && tab.Kind != TabKind.Files ? null : tab.Entry, tab.Orphaned && tab.Kind != TabKind.Files ? tab.Entry.Folder : null);
+                return true;
+            case ShellCommands.DefaultSessionProperties:
+                _ = ShowDefaultSessionPropertiesAsync();
                 return true;
             case ShellCommands.FocusSessionTab when tab is not null:
-                tab.FocusRequest.Value++;
+                TabBarVisible.Value = true;
+                TabBarFocusRequest.Value++;
                 return true;
-            case ShellCommands.Disconnect when tab is not null:
-                Disconnect(tab);
+            case ShellCommands.Disconnect:
+                if (tab is null) ShowNotice("当前没有打开的标签。");
+                else if (tab.Kind == TabKind.Files)
+                {
+                    if (tab.FilesState?.CanDisconnect == true) tab.FilesState.Disconnect();
+                    else ShowNotice("文件连接已经断开。");
+                }
+                else if (CanDisconnect(tab)) Disconnect(tab);
+                else ShowNotice("当前没有可以断开的连接。");
                 return true;
-            case ShellCommands.Reconnect when tab is not null:
-                Reconnect(tab);
+            case ShellCommands.Reconnect:
+                if (tab is null) ShowNotice("当前没有打开的标签。");
+                else if (tab.Kind == TabKind.Files)
+                {
+                    if (tab.FilesState?.CanReconnect == true) _ = tab.FilesState.ReconnectAsync();
+                    else _ = tab.FilesState?.RefreshActiveAsync();
+                }
+                else if (CanReconnect(tab)) Reconnect(tab);
+                else ShowNotice("当前会话没有断开，不需要重新连接。");
                 return true;
-            case ShellCommands.DuplicateSession when tab is not null:
-                Duplicate(tab);
+            case ShellCommands.DuplicateSession:
+                if (tab is not null) Duplicate(tab);
                 return true;
             case ShellCommands.SendBreak:
                 if (session is not null) session.SendBreak();
-                else ShowNotice("当前没有打开的会话。");
+                else ShowNotice("当前没有打开的终端会话。", isError: true);
                 return true;
-            case ShellCommands.CloseTab when tab is not null:
-                CloseTab(tab.Id);
+            case ShellCommands.CloseTab:
+                if (tab is not null) CloseTab(tab.Id);
                 return true;
             case ShellCommands.NextSessionTab:
                 NextTab(+1);
@@ -1193,42 +1756,80 @@ public sealed class WorkspaceStore
             case ShellCommands.MoveSessionTab:
                 MoveTab(argument - 1);
                 return true;
+            case ShellCommands.WindowPrevious:
+                SwitchWindow(-1);
+                return true;
+            case ShellCommands.WindowNext:
+                SwitchWindow(+1);
+                return true;
 
             // 编辑
-            case ShellCommands.SelectAll when session is not null:
-                session.SelectAll();
+            case ShellCommands.SelectAll:
+                if (tab is { Kind: TabKind.Files }) tab.FilesState?.SelectAll();
+                else session?.SelectAll();
                 return true;
-            case ShellCommands.Copy when session is not null:
-                _ = CopyAsync(session.SelectedText);
+            case ShellCommands.Copy:
+                if (tab is { Kind: TabKind.Files })
+                {
+                    if (tab.FilesState is { } fileState) _ = fileState.CopySelectedAsync();
+                }
+                else if (session is not null && session.HasSelection) _ = CopyAsync(session.SelectedText);
                 return true;
-            case ShellCommands.Paste when session is not null:
-                _ = PasteAsync(session);
+            case ShellCommands.Paste:
+                if (tab is { Kind: TabKind.Files })
+                {
+                    if (tab.FilesState is { } pasteState) _ = pasteState.PasteAsync();
+                }
+                else if (session is not null) _ = PasteAsync(session);
                 return true;
-            case ShellCommands.PasteSelection when session is not null:
-                PasteText(session, session.SelectedText);
+            case ShellCommands.PasteSelection:
+                if (session is not null) PasteText(session, session.SelectedText);
                 return true;
             case ShellCommands.Find:
+            case ShellCommands.Search:
+                FindBarVisible.Value = true;
                 FindFocusRequest.Value++;
                 return true;
+            case ShellCommands.FindNext:
+                if (tab is { Kind: TabKind.Files }) tab.FilesState?.ActivePane.StepSelection(1);
+                else session?.SearchNext(1);
+                return true;
+            case ShellCommands.FindPrevious:
+                if (tab is { Kind: TabKind.Files }) tab.FilesState?.ActivePane.StepSelection(-1);
+                else session?.SearchNext(-1);
+                return true;
             case ShellCommands.FocusComposeBar:
-                if (tab is not null) tab.ComposeRequest.Value++;
-                else ShowNotice("当前没有打开的会话。");
+                if (tab is { Kind: TabKind.Terminal }) tab.ComposeRequest.Value++;
+                else ShowNotice(tab is null ? "当前没有打开的终端。" : "文件页没有撰写栏。", isError: true);
+                return true;
+            case ShellCommands.ToggleComposeBar:
+                if (tab is not { Kind: TabKind.Terminal })
+                {
+                    ShowNotice("文件页没有撰写栏。", isError: true);
+                    return true;
+                }
+                ComposeBarVisible.Value = !ComposeBarVisible.Value;
+                if (ComposeBarVisible.Value) tab.ComposeRequest.Value++;
+                else tab.FocusRequest.Value++;
                 return true;
 
             // 日志
             case ShellCommands.StartLogging when tab is not null:
-                _ = StartLoggingAsync(tab);
+                if (tab.Kind != TabKind.Terminal) ShowNotice("文件页没有终端日志对象。", isError: true);
+                else if (!CanStartLogging(tab)) ShowNotice("当前会话还没有连上，或者已经在记录日志。", isError: true);
+                else _ = StartLoggingAsync(tab);
                 return true;
             case ShellCommands.StopLogging:
-                if (session?.LogFilePath is not null)
+                if (tab?.Kind == TabKind.Terminal && session?.LogFilePath is not null)
                 {
                     session.StopLogging();
+                    LoggingVersion.Value++;
                     ShowNotice("已停止记录日志");
                 }
                 else ShowNotice("当前会话没有在记录日志。");
                 return true;
             case ShellCommands.OpenLogFile:
-                if (session?.LogFilePath is { } currentLog) OpenWithShell(currentLog);
+                if (tab?.Kind == TabKind.Terminal && session?.LogFilePath is { } currentLog) OpenWithShell(currentLog);
                 else ShowNotice("当前会话没有在记录日志。");
                 return true;
             case ShellCommands.OpenLogFolder:
@@ -1313,14 +1914,66 @@ public sealed class WorkspaceStore
                 RunQuickCommand(argument);
                 return true;
 
-            // ZMODEM 文件传输
+            // ZMODEM 文件传输（终端字节流里）
             case ShellCommands.ZmodemReceive:
-                if (tab is not null && session is not null) _ = StartZmodemReceiveAsync(tab, session);
-                else ShowNotice("当前没有打开的会话。");
+                if (tab is { Kind: TabKind.Terminal } && session is not null) _ = StartZmodemReceiveAsync(tab, session);
+                else ShowNotice("当前没有打开的终端会话。", isError: true);
                 return true;
             case ShellCommands.ZmodemSend:
-                if (tab is not null && session is not null) _ = StartZmodemSendAsync(tab, session);
-                else ShowNotice("当前没有打开的会话。");
+                if (tab is { Kind: TabKind.Terminal } && session is not null) _ = StartZmodemSendAsync(tab, session);
+                else ShowNotice("当前没有打开的终端会话。", isError: true);
+                return true;
+
+            // 文件页（Xftp）
+            case ShellCommands.Refresh when tab is { Kind: TabKind.Files }:
+                if (tab.FilesState is { } refreshState) _ = refreshState.RefreshActiveAsync();
+                return true;
+            case ShellCommands.FileOpen when tab is { Kind: TabKind.Files }:
+                if (tab.FilesState is { } openState) OpenSelectedFile(openState);
+                return true;
+            case ShellCommands.FileOpenLocalTab:
+                OpenLocalFilesTab();
+                return true;
+            case ShellCommands.ReturnToTerminal:
+                files?.ReturnToTerminal();
+                return true;
+            case ShellCommands.NavigateBack when tab is { Kind: TabKind.Files }:
+                if (tab.FilesState is { } backState) _ = backState.ActivePane.GoBackAsync();
+                return true;
+            case ShellCommands.NavigateForward when tab is { Kind: TabKind.Files }:
+                if (tab.FilesState is { } forwardState) _ = forwardState.ActivePane.GoForwardAsync();
+                return true;
+            case ShellCommands.CopyPath when tab is { Kind: TabKind.Files }:
+                if (tab.FilesState is { } pathState) _ = pathState.CopySelectedPathAsync();
+                return true;
+            case ShellCommands.CopyFolderPath when tab is { Kind: TabKind.Files }:
+                if (tab.FilesState is { } folderPathState) _ = folderPathState.CopyFolderPathAsync();
+                return true;
+            case ShellCommands.EditWithNotepad when tab is { Kind: TabKind.Files }:
+                if (tab.FilesState is { } editState) EditSelectedFile(editState);
+                return true;
+            case ShellCommands.TransferRight when tab is { Kind: TabKind.Files }:
+                if (tab.FilesState is { } rightState) _ = rightState.TransferRightAsync();
+                return true;
+            case ShellCommands.TransferLeft when tab is { Kind: TabKind.Files }:
+                if (tab.FilesState is { } leftState) _ = leftState.TransferLeftAsync();
+                return true;
+            case ShellCommands.ToggleTransferQueue when tab is { Kind: TabKind.Files }:
+                if (tab.FilesState is { } queueState) queueState.Transfer.Expanded.Value = !queueState.Transfer.Expanded.Value;
+                return true;
+            case ShellCommands.ChangePermissions:
+                if (tab is { Kind: TabKind.Files } && tab.FilesState is { } permissionsState) _ = permissionsState.EditSelectedPermissionsAsync();
+                else if (tab is { Kind: TabKind.Files }) { }
+                else ShowNotice("当前不是文件页。", isError: true);
+                return true;
+            case ShellCommands.TransferModeAscii:
+                files?.SetTransferMode(FileTransferMode.Ascii);
+                return true;
+            case ShellCommands.TransferModeBinary:
+                files?.SetTransferMode(FileTransferMode.Binary);
+                return true;
+            case ShellCommands.TransferModeAuto:
+                files?.SetTransferMode(FileTransferMode.Auto);
                 return true;
 
             // 工具
@@ -1358,11 +2011,50 @@ public sealed class WorkspaceStore
                 _ = ShowScriptsAsync();
                 return true;
 
+            // 帮助
+            case ShellCommands.OpenHelp:
+                ShowHelp();
+                return true;
+            case ShellCommands.About:
+                ShowAbout();
+                return true;
+
             default:
                 return false;
         }
 
         static void Scroll(TerminalSession session, int lines) => session.ScrollLines(lines);
+    }
+
+    /// <summary>打开文件列表里当前选中的项：文件夹进入，文件按所在栏用默认程序打开。</summary>
+    void OpenSelectedFile(FilesTabState files)
+    {
+        FilePaneState pane = files.ActivePane;
+        if (pane.SelectedEntry is not { } entry)
+        {
+            ShowNotice("先在文件列表里选中要打开的文件或文件夹。");
+            return;
+        }
+        if (entry.IsDirectory)
+        {
+            _ = pane.OpenAsync(entry);
+            return;
+        }
+        if (files.ActiveSide.Value == FileSide.Remote) _ = files.OpenRemoteFileAsync(entry);
+        else files.OpenLocalFile(entry);
+    }
+
+    /// <summary>编辑当前选中的文件：远端用记事本打开临时副本，本地用默认程序打开。</summary>
+    void EditSelectedFile(FilesTabState files)
+    {
+        FilePaneState pane = files.ActivePane;
+        if (pane.SelectedEntry is not { } entry || entry.IsDirectory)
+        {
+            ShowNotice("先在文件列表里选中一个文件。");
+            return;
+        }
+        if (files.ActiveSide.Value == FileSide.Remote) _ = files.OpenForEditAsync(entry);
+        else files.OpenLocalFile(entry);
     }
 
     /// <summary>「选项」对话框：确定后把新设置存下来，并让打开的终端标签按新设置刷新。</summary>
@@ -1420,6 +2112,7 @@ public sealed class WorkspaceStore
         Settings.Shortcuts = new Dictionary<string, string>(overrides, StringComparer.Ordinal);
         SaveSettings();
         Shortcuts.ApplyOverrides(Settings.Shortcuts);
+        FileShortcuts.ApplyOverrides(Settings.Shortcuts);
         ShortcutsVersion.Update(version => version + 1);
     }
 
@@ -1728,6 +2421,7 @@ public sealed class WorkspaceStore
         {
             // 用户挑好的文件：接着往后写，免得把已有内容盖掉
             session.StartLogging(path, append: true, includeTerminalCode: Settings.LogIncludeTerminalCode, withTimestamps: entry.Logging.WithTimestamps);
+            LoggingVersion.Value++;
             ShowNotice("开始记录日志：" + Path.GetFileName(path));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
@@ -1800,17 +2494,73 @@ public sealed class WorkspaceStore
     public void ShowToolPopup(ToolPopupKind kind, double x, double y, IReadOnlyList<DropdownItem>? items = null) =>
         ToolPopup.Value = new ToolPopupModel(kind, x, y, items);
 
+    /// <summary>打开菜单栏某个顶级菜单的下拉（<paramref name="tops"/> 是菜单栏上全部顶级菜单与它们的位置）。</summary>
+    public void ShowMainMenu(IReadOnlyList<MainMenuTop> tops, int index)
+    {
+        if (index < 0 || index >= tops.Count) return;
+        var top = tops[index];
+        ToolPopup.Value = new ToolPopupModel(ToolPopupKind.MainMenu, top.X, top.Y, top.Items, tops, index);
+    }
+
+    /// <summary>菜单栏下拉打开时用左右方向键切到相邻的顶级菜单。</summary>
+    public void SwitchMainMenu(int step)
+    {
+        if (ToolPopup.Peek() is not { Kind: ToolPopupKind.MainMenu, Tops: { Count: > 0 } tops } popup) return;
+        int next = ((popup.ActiveTop + step) % tops.Count + tops.Count) % tops.Count;
+        var top = tops[next];
+        ToolPopup.Value = popup with { ActiveTop = next, X = top.X, Y = top.Y, Items = top.Items };
+    }
+
     public void HideToolPopup() => ToolPopup.Value = null;
 
     /// <summary>
     /// Xshell 的「新选项卡组」方向：右、底部、顶、左。把内容区分成两栏（右/左）或两行（底部/顶），
-    /// 顶和左时当前标签所在的窗格放到后面。
+    /// 并在新方向的窗格里打开一个可工作的新标签，获得焦点。
     /// </summary>
+    public void NewTabGroup(int direction)
+    {
+        MultipaneFullScreen.Value = false;
+        // 右 / 底部：新标签（活动标签）放在第二个窗格；顶 / 左：新标签放在第一个窗格
+        PaneOrderReversed.Value = direction is 0 or 1;
+        PaneLayout.Value = direction is 0 or 3 ? LayoutMode.TwoColumns : LayoutMode.TwoRows;
+        var active = ActiveTab;
+        if (active is null) OpenLocalTerminal();
+        else if (active.Kind == TabKind.Rdp) OpenLocalTerminal();
+        else OpenTerminalForCurrent();
+        if (Tabs.Value.Count > 0) ActiveIndex.Value = Tabs.Value.Count - 1;
+    }
+
+    /// <summary>只调整已有标签的分屏排列（Xshell 的「排列」菜单）：垂直排列、水平排列、瓷砖排序、合并所有选项卡组。</summary>
+    public void ArrangeTabs(int mode)
+    {
+        MultipaneFullScreen.Value = false;
+        PaneOrderReversed.Value = false;
+        PaneLayout.Value = mode switch
+        {
+            0 => LayoutMode.TwoColumns,
+            1 => LayoutMode.TwoRows,
+            2 => LayoutMode.FourGrid,
+            _ => LayoutMode.Single,
+        };
+    }
+
+    /// <summary>兼容旧调用：按方向切换分屏布局（不新建选项卡组）。</summary>
     public void SplitLayout(int direction)
     {
         MultipaneFullScreen.Value = false;
         PaneOrderReversed.Value = direction is 2 or 3;
         PaneLayout.Value = direction is 0 or 3 ? LayoutMode.TwoColumns : LayoutMode.TwoRows;
+    }
+
+    /// <summary>切换撰写栏（查看 → 撰写 → 撰写栏）：关掉后焦点回到终端。</summary>
+    public void SetComposeBarVisible(bool visible)
+    {
+        if (ComposeBarVisible.Value == visible) return;
+        ComposeBarVisible.Value = visible;
+        var tab = ActiveTab;
+        if (tab is not { Kind: TabKind.Terminal }) return;
+        if (visible) tab.ComposeRequest.Value++;
+        else tab.FocusRequest.Value++;
     }
 
     // ------------------------------------------------------------ 对话框

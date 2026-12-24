@@ -3,14 +3,17 @@ using System.Net;
 
 namespace MyShell.App.Shell;
 
-/// <summary>地址栏里写的一个连接目标。</summary>
-public sealed record AddressTarget(string Host, int Port, string? UserName)
+/// <summary>地址栏里写的一个连接目标。<see cref="Scheme"/> 是 ssh 或 sftp；<see cref="Path"/> 是地址里带的远端路径。</summary>
+public sealed record AddressTarget(string Host, int Port, string? UserName, string? Scheme = null, string? Path = null)
 {
     const int DefaultSshPort = 22;
 
+    /// <summary>是不是明确写了安全文件传输（sftp://）。</summary>
+    public bool IsFileTransfer => string.Equals(Scheme, "sftp", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
-    /// 解析地址栏的文字：<c>主机</c>、<c>主机:端口</c>、<c>用户名@主机:端口</c>、<c>ssh://用户名@主机:端口</c>，
-    /// IPv6 字面量写成 <c>[2001:db8::1]:22</c>。没有写用户名时 <see cref="UserName"/> 为空，由调用方再问。
+    /// 解析地址栏的文字：<c>主机</c>、<c>主机:端口</c>、<c>用户名@主机:端口</c>、<c>ssh://用户名@主机:端口</c>、
+    /// <c>sftp://用户名@主机:端口/路径</c>，IPv6 字面量写成 <c>[2001:db8::1]:22</c>。没有写用户名时 <see cref="UserName"/> 为空，由调用方再问。
     /// </summary>
     public static bool TryParse(string? text, out AddressTarget target)
     {
@@ -18,17 +21,26 @@ public sealed record AddressTarget(string Host, int Port, string? UserName)
         if (text is null) return false;
         string rest = text.Trim();
         if (rest.Length == 0) return false;
-        foreach (string scheme in new[] { "ssh://", "sftp://" })
+        string? scheme = null;
+        foreach (string candidate in new[] { "ssh://", "sftp://" })
         {
-            if (rest.StartsWith(scheme, StringComparison.OrdinalIgnoreCase))
+            if (rest.StartsWith(candidate, StringComparison.OrdinalIgnoreCase))
             {
-                rest = rest[scheme.Length..];
+                scheme = candidate[..^3];
+                rest = rest[candidate.Length..];
                 break;
             }
         }
-        // 结尾的斜杠和路径不认
+        // 斜杠后面是远端路径（只有 sftp 会用；ssh 的路径不参与连接）
+        string? path = null;
         int slash = rest.IndexOf('/');
-        if (slash >= 0) rest = rest[..slash];
+        if (slash >= 0)
+        {
+            string rawPath = rest[slash..];
+            rest = rest[..slash];
+            if (scheme is not null) path = rawPath;
+        }
+        if (rest.Length == 0) return false;
 
         string? user = null;
         int at = rest.LastIndexOf('@');
@@ -65,7 +77,7 @@ public sealed record AddressTarget(string Host, int Port, string? UserName)
             host = rest;
         }
         if (!IsHost(host)) return false;
-        target = new AddressTarget(host, port, user);
+        target = new AddressTarget(host, port, user, scheme, path);
         return true;
     }
 
@@ -80,6 +92,8 @@ public sealed record AddressTarget(string Host, int Port, string? UserName)
     public override string ToString()
     {
         string host = Host.Contains(':') ? $"[{Host}]" : Host;
-        return UserName is { } user ? $"{user}@{host}:{Port}" : $"{host}:{Port}";
+        string address = UserName is { } user ? $"{user}@{host}:{Port}" : $"{host}:{Port}";
+        if (Scheme is { Length: > 0 } scheme) address = scheme + "://" + address;
+        return Path is { Length: > 0 } path ? address + path : address;
     }
 }

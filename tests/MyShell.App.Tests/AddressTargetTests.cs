@@ -17,7 +17,29 @@ public sealed class AddressTargetTests
     public void 各种写法都认得出(string text, string host, int port, string? user)
     {
         Assert.True(AddressTarget.TryParse(text, out var target));
-        Assert.Equal(new AddressTarget(host, port, user), target);
+        Assert.Equal(host, target.Host);
+        Assert.Equal(port, target.Port);
+        Assert.Equal(user, target.UserName);
+    }
+
+    [Fact]
+    public void sftp地址识别出文件传输和远端路径()
+    {
+        Assert.True(AddressTarget.TryParse("sftp://tester@host.example:2222/srv/app", out var target));
+        Assert.Equal("tester", target.UserName);
+        Assert.Equal("host.example", target.Host);
+        Assert.Equal(2222, target.Port);
+        Assert.Equal("sftp", target.Scheme);
+        Assert.Equal("/srv/app", target.Path);
+        Assert.True(target.IsFileTransfer);
+        Assert.Equal("sftp://tester@host.example:2222/srv/app", target.ToString());
+        Assert.True(AddressTarget.TryParse(target.ToString(), out var again));
+        Assert.Equal(target, again);
+
+        Assert.True(AddressTarget.TryParse("ssh://root@10.0.0.1:2200", out var ssh));
+        Assert.Equal("ssh", ssh.Scheme);
+        Assert.Null(ssh.Path);
+        Assert.False(ssh.IsFileTransfer);
     }
 
     [Theory]
@@ -46,6 +68,8 @@ public sealed class AddressTargetTests
             new AddressTarget("example.com", 22, null),
             new AddressTarget("10.0.0.1", 2222, "root"),
             new AddressTarget("2001:db8::1", 22, null),
+            new AddressTarget("host.example", 2222, "tester", "sftp", "/srv/app"),
+            new AddressTarget("host.example", 22, "root", "ssh", null),
         })
         {
             Assert.True(AddressTarget.TryParse(target.ToString(), out var again));

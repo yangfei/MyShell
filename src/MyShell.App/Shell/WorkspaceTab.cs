@@ -1,6 +1,7 @@
 using AwAUI.UI;
 using MyShell.App.Files;
 using MyShell.Core.Sessions;
+using MyShell.Core.Ssh;
 
 namespace MyShell.App.Shell;
 
@@ -43,7 +44,9 @@ public sealed class WorkspaceTab
         string name = source.Entry.Name.Length > 0 ? source.Entry.Name : source.SessionName.Value;
         tab.Title.Value = FileTabTitle(name);
         tab.SessionName.Value = name;
-        tab.State.Value = ConnectionState.Connected;
+        tab.Detail = FileTargetText(entry: source.Entry);
+        files.Tab = tab;
+        tab.State.Value = files.Connection.Value;
         return tab;
     }
 
@@ -54,8 +57,30 @@ public sealed class WorkspaceTab
         string name = entry.Name.Length > 0 ? entry.Name : entry.Host;
         tab.Title.Value = FileTabTitle(name);
         tab.SessionName.Value = name;
-        tab.State.Value = ConnectionState.Connected;
+        tab.Detail = FileTargetText(entry: entry);
+        files.Tab = tab;
+        tab.State.Value = files.Connection.Value;
         return tab;
+    }
+
+    /// <summary>为「本地选项卡」打开只浏览本地磁盘的文件标签（没有远端、没有终端连接）。</summary>
+    public static WorkspaceTab LocalFiles(SessionEntry entry, FilesTabState files)
+    {
+        var tab = new WorkspaceTab { Kind = TabKind.Files, Entry = entry, FilesState = files };
+        tab.Title.Value = string.IsNullOrWhiteSpace(entry.Name) ? "本地浏览" : entry.Name;
+        tab.SessionName.Value = tab.Title.Value;
+        tab.Detail = "本地浏览";
+        files.Tab = tab;
+        tab.State.Value = files.Connection.Value;
+        return tab;
+    }
+
+    /// <summary>文件标签悬停提示里的目标说明：账户@主机:端口。</summary>
+    public static string FileTargetText(SessionEntry entry)
+    {
+        string target = entry.Host.Length > 0 ? HostKeyStore.Name(entry.Host, entry.Port) : "";
+        string user = entry.UserName.Length > 0 ? entry.UserName + "@" : "";
+        return target.Length > 0 ? user + target : "";
     }
 
     /// <summary>为远程桌面（RDP）会话打开标签：里面显示状态与按钮，远程桌面在独立的 MyShell.RdpHost 窗口里打开。</summary>
@@ -86,6 +111,12 @@ public sealed class WorkspaceTab
     /// <summary>会话名（状态栏显示）。</summary>
     public State<string> SessionName { get; } = new("");
 
+    /// <summary>标签的补充说明（悬停提示里显示：文件标签的来源账户与主机等）。</summary>
+    public string? Detail { get; set; }
+
+    /// <summary>终端标签的固定标题前缀（新建终端时带上主机，方便区分同名会话）；远端通过 OSC 设置标题时以远端标题为准。</summary>
+    public string? TitleOverride { get; set; }
+
     /// <summary>连接处于什么阶段。</summary>
     public State<ConnectionState> State { get; } = new(ConnectionState.Idle);
 
@@ -103,6 +134,9 @@ public sealed class WorkspaceTab
 
     /// <summary>是否滚离了最底部。</summary>
     public State<bool> ScrolledBack { get; } = new(false);
+
+    /// <summary>终端里当前有没有选中的文字（工具栏的复制、右键的复制等据此启用）。</summary>
+    public State<bool> HasSelection { get; } = new(false);
 
     /// <summary>请求把键盘焦点放进这个标签的终端；每次加一。</summary>
     public State<int> FocusRequest { get; } = new(0);

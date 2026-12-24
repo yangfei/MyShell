@@ -42,19 +42,21 @@ public sealed partial class TerminalTab : Component
                 if (tab.Cursor.Peek() != cursor) tab.Cursor.Value = cursor;
                 bool scrolled = source.IsScrolledBack;
                 if (tab.ScrolledBack.Peek() != scrolled) tab.ScrolledBack.Value = scrolled;
-                string title = source.Title.Length > 0 ? source.Title : entry.Name;
+                bool hasSelection = source.HasSelection;
+                if (tab.HasSelection.Peek() != hasSelection) tab.HasSelection.Value = hasSelection;
+                string title = source.Title.Length > 0 ? source.Title : (tab.TitleOverride ?? entry.Name);
                 if (tab.Title.Peek() != title) tab.Title.Value = title;
             }
             session.Changed += Track;
             return () => session.Changed -= Track;
         }, session);
 
-        // 撰写栏：Alt+I 请求打开并把焦点放进输入框
+        // 撰写栏：Alt+I / 查看→撰写→撰写栏请求打开并把焦点放进输入框
         int composeRequest = tab.ComposeRequest.Value;
         UseEffect(() =>
         {
             if (composeRequest <= 0) return null;
-            ComposeOpen = true;
+            if (!workspace.ComposeBarVisible.Value) workspace.ComposeBarVisible.Value = true;
             ComposeFocusRequest = ComposeFocusRequest + 1;
             return null;
         }, composeRequest);
@@ -103,23 +105,22 @@ public sealed partial class TerminalTab : Component
             pane.Children.Add(overlay);
         }
         root.Children.Add(pane);
-        if (BuildComposeBar(session) is { } composeBar) root.Children.Add(composeBar);
+        if (BuildComposeBar(workspace, session) is { } composeBar) root.Children.Add(composeBar);
         root.Children.Add(new QuickCommandBar { Key = "quickbar" });
         return root;
     }
 
     // ------------------------------------------------------------ 撰写栏
 
-    [State] private bool _composeOpen;
     [State] private int _composeFocusRequest;
     [State] private int _composeRevision;
     readonly Ref<Element> _composeInput = new();
     string _composeText = "";
 
     /// <summary>终端底部的撰写栏：多行输入框、发送按钮、关闭按钮。输入的文字用括号粘贴规则整段发给当前会话。</summary>
-    Node? BuildComposeBar(TerminalSession session)
+    Node? BuildComposeBar(WorkspaceStore workspace, TerminalSession session)
     {
-        if (!ComposeOpen) return null;
+        if (!workspace.ComposeBarVisible.Value) return null;
         var bar = new Div
         {
             Class = "sh-compose",
@@ -127,7 +128,7 @@ public sealed partial class TerminalTab : Component
             OnKeyDown = e =>
             {
                 if (e.Key != "Escape") return;
-                CloseCompose();
+                CloseCompose(workspace);
                 e.PreventDefault();
                 e.StopPropagation();
             },
@@ -165,7 +166,7 @@ public sealed partial class TerminalTab : Component
         {
             Class = "sh-compose-close",
             Children = [new Text("关闭")],
-            OnClick = _ => CloseCompose(),
+            OnClick = _ => CloseCompose(workspace),
         });
         return bar;
     }
@@ -180,10 +181,10 @@ public sealed partial class TerminalTab : Component
         Root?.RequestAfterLayout(() => _composeInput.Current?.Focus());
     }
 
-    void CloseCompose()
+    void CloseCompose(WorkspaceStore workspace)
     {
-        ComposeOpen = false;
         // 关掉撰写栏以后焦点回到终端
+        workspace.ComposeBarVisible.Value = false;
         Tab.FocusRequest.Value++;
     }
 
@@ -272,22 +273,66 @@ public sealed partial class TerminalTab : Component
         return banner;
     }
 
-    static IReadOnlyList<ContextMenuItem> Menu(WorkspaceStore workspace, WorkspaceTab tab)
+    public static IReadOnlyList<ContextMenuItem> Menu(WorkspaceStore workspace, WorkspaceTab tab)
     {
-        bool hasSelection = tab.Connection?.Session.HasSelection == true;
+        var session = tab.Connection?.Session;
+        bool connected = tab.State.Value == ConnectionState.Connected && tab.Connection is not null;
+        bool hasSelection = session?.HasSelection == true;
+        bool canDisconnect = workspace.CanDisconnect(tab);
+        bool canReconnect = workspace.CanReconnect(tab);
+        bool canStartLog = workspace.CanStartLogging(tab);
+        bool canStopLog = workspace.CanStopLogging(tab);
+        string G(string id) => workspace.Shortcuts.GestureFor(id) ?? "";
         return
         [
-            new("复制(C)", () => workspace.RunCommand(ShellCommands.Copy), "Ctrl+Shift+C"),
-            new("粘贴(P)", () => workspace.RunCommand(ShellCommands.Paste), "Ctrl+Shift+V"),
-            new("全选(A)", () => workspace.RunCommand(ShellCommands.SelectAll)),
+            new("传输(T)", null, Children:
+            [
+                new("ZMODEM(Z)", null, Children:
+                [
+                    new("发送(S)...", () => workspace.RunCommand(ShellCommands.ZmodemSend), IsEnabled: connected),
+                    new("接收(R)...", () => workspace.RunCommand(ShellCommands.ZmodemReceive), IsEnabled: connected),
+                ], IsEnabled: connected),
+            ], IsEnabled: connected),
+            new("日志(G)", null, Children:
+            [
+                new("开始记录(S)...", () => workspace.RunCommand(ShellCommands.StartLogging), IsEnabled: canStartLog),
+                new("停止记录(T)", () => workspace.RunCommand(ShellCommands.StopLogging), IsEnabled: canStopLog),
+                ContextMenuItem.Separator,
+                new("打开日志文件(O)", () => workspace.RunCommand(ShellCommands.OpenLogFile), IsEnabled: canStopLog),
+                new("打开日志文件夹(F)", () => workspace.RunCommand(ShellCommands.OpenLogFolder)),
+                ContextMenuItem.Separator,
+                new("包括终端代码(C)", () =>
+                {
+                    workspace.RunCommand(ShellCommands.ToggleLogTerminalCode);
+                }, IsChecked: workspace.LogIncludeTerminalCode.Value),
+            ]),
             ContextMenuItem.Separator,
-            new("清除屏幕(L)", () => workspace.RunCommand(ShellCommands.ClearScreen), "Ctrl+Shift+L"),
-            new("清除回滚缓冲区(B)", () => workspace.RunCommand(ShellCommands.ClearScrollback), "Ctrl+Shift+B"),
+            new("断开(D)", () => workspace.Disconnect(tab), G(ShellCommands.Disconnect), IsEnabled: canDisconnect),
+            new("重新连接(O)", () => workspace.Reconnect(tab), G(ShellCommands.Reconnect), IsEnabled: canReconnect),
             ContextMenuItem.Separator,
-            new("重新连接(R)", () => workspace.Reconnect(tab), "Ctrl+Shift+R"),
-            new("断开连接(C)", () => workspace.Disconnect(tab)),
+            new("复制(C)", () => workspace.RunCommand(ShellCommands.Copy), G(ShellCommands.Copy), IsEnabled: hasSelection),
+            new("粘贴(P)", () => workspace.RunCommand(ShellCommands.Paste), G(ShellCommands.Paste), IsEnabled: connected),
+            new("粘贴选择内容(E)", () => workspace.RunCommand(ShellCommands.PasteSelection), G(ShellCommands.PasteSelection), IsEnabled: hasSelection),
             ContextMenuItem.Separator,
-            new("会话属性(P)...", () => workspace.ShowSessionProperties(tab.Entry), "Alt+P"),
+            new("全选(A)", () => workspace.RunCommand(ShellCommands.SelectAll), IsEnabled: connected),
+            ContextMenuItem.Separator,
+            new("查找(F)...", () => workspace.RunCommand(ShellCommands.Find)),
+            ContextMenuItem.Separator,
+            new("发送中断(B)", () => workspace.RunCommand(ShellCommands.SendBreak), G(ShellCommands.SendBreak), IsEnabled: connected),
+            new("清屏(N)", null, Children:
+            [
+                new("清屏(L)", () => workspace.RunCommand(ShellCommands.ClearScreen), G(ShellCommands.ClearScreen), IsEnabled: connected),
+                new("滚动缓冲区清除(O)", () => workspace.RunCommand(ShellCommands.ClearScrollback), G(ShellCommands.ClearScrollback), IsEnabled: connected),
+                new("屏幕和滚动缓冲区清除(N)", () => workspace.RunCommand(ShellCommands.ClearScreenAndScrollback), G(ShellCommands.ClearScreenAndScrollback), IsEnabled: connected),
+            ]),
+            ContextMenuItem.Separator,
+            new("全屏(U)", null, Children:
+            [
+                new("全屏(F)", () => workspace.RunCommand(ShellCommands.FullScreen), G(ShellCommands.FullScreen), IsChecked: workspace.FullScreen.Value),
+                new("多窗格全屏(M)", () => workspace.RunCommand(ShellCommands.MultipaneFullScreen), G(ShellCommands.MultipaneFullScreen), IsChecked: workspace.MultipaneFullScreen.Value),
+            ]),
+            ContextMenuItem.Separator,
+            new("当前会话属性(R)...", () => workspace.ShowSessionProperties(tab.Entry), G(ShellCommands.SessionProperties)),
         ];
     }
 

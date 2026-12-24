@@ -41,6 +41,13 @@ namespace XtermSharp.Net
         void SetTerminalIconTitle(Terminal source, string title);
 
         /// <summary>
+        /// Raised when the shell reports its current working directory (OSC 7).
+        /// </summary>
+        /// <param name="source">Terminal that raised the callback.</param>
+        /// <param name="path">Absolute directory path reported by the shell.</param>
+        void SetCurrentDirectory(Terminal source, string path) { }
+
+        /// <summary>
         /// Raised when the remote program requested a window resize (CSI 8 t) and the
         /// terminal has already applied it to its own grid.
         /// </summary>
@@ -92,6 +99,11 @@ namespace XtermSharp.Net
 
         /// <inheritdoc/>
         public virtual void SetTerminalIconTitle(Terminal source, string title)
+        {
+        }
+
+        /// <inheritdoc/>
+        public virtual void SetCurrentDirectory(Terminal source, string path)
         {
         }
 

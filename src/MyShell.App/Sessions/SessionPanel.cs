@@ -178,7 +178,7 @@ sealed partial class SessionRowView : Component
 }
 
 /// <summary>会话管理器里的右键菜单。</summary>
-static class SessionMenus
+public static class SessionMenus
 {
     /// <summary>鼠标停在会话上时显示的说明。</summary>
     public static string Describe(SessionEntry entry)
@@ -191,9 +191,8 @@ static class SessionMenus
 
     public static IReadOnlyList<ContextMenuItem> Session(WorkspaceStore workspace, SessionEntry entry) =>
     [
-        // 正在跑的会话在「连接」前面有勾
-        new("连接(C)", () => workspace.OpenEntry(entry), null, workspace.IsRunning(entry)),
-        new("在新标签中打开(W)", () => workspace.OpenEntry(entry)),
+        // 「打开」就是双击的结果（正在跑的会话前面有勾，表示这个配置有活动连接）
+        new("打开(O)", () => workspace.OpenEntry(entry), null, workspace.IsRunning(entry)),
         ContextMenuItem.Separator,
         new("属性(P)...", () => workspace.ShowSessionProperties(entry), "Alt+P"),
         ContextMenuItem.Separator,

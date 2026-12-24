@@ -10,7 +10,7 @@ namespace MyShell.App.Dialogs;
 /// <summary>高亮集对话框（工具 → 高亮集）：看、改、新建、删除关键字高亮集。改完点保存立刻写进高亮集目录。</summary>
 public sealed class HighlightSetsDialog : DialogRequest<bool>
 {
-    public HighlightSetsDialog() => Title = "高亮集";
+    public HighlightSetsDialog() => Title = "突出显示集";
 
     protected override bool CancelledResult => false;
 }

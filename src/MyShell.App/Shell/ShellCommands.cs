@@ -29,7 +29,9 @@ public static class ShellCommands
     public const string WindowPrevious = "window.previous";
     public const string WindowNext = "window.next";
     public const string NewTerminal = "window.newTerminal";
+    public const string NewLocalTerminal = "window.newLocalTerminal";
     public const string NewFileTransfer = "window.newFileTransfer";
+    public const string DefaultSessionProperties = "session.defaultProperties";
 
     // ----- 编辑
     public const string Copy = "edit.copy";
@@ -39,8 +41,9 @@ public static class ShellCommands
     public const string ClearScrollback = "edit.clearScrollback";
     public const string ClearScreenAndScrollback = "edit.clearScreenAndScrollback";
     public const string FocusSessionManager = "edit.focusSessionManager";
-    public const string FocusComposeBar = "edit.focusComposeBar";
-    public const string FocusComposePane = "edit.focusComposePane";
+    public const string FocusComposeBar = "view.focusComposeBar";
+    public const string FocusComposePane = "view.focusComposePane";
+    public const string ToggleComposeBar = "view.composeBar";
 
     // ----- 查看
     public const string AlwaysOnTop = "view.alwaysOnTop";
@@ -54,6 +57,8 @@ public static class ShellCommands
     public const string IncreaseFontSize = "view.increaseFontSize";
     public const string FocusAddressBar = "view.focusAddressBar";
     public const string Find = "edit.find";
+    public const string FindNext = "edit.findNext";
+    public const string FindPrevious = "edit.findPrevious";
     public const string ScrollUp = "view.scrollUp";
     public const string ScrollDown = "view.scrollDown";
     public const string ScrollToTop = "view.scrollToTop";
@@ -89,6 +94,17 @@ public static class ShellCommands
 
     // ----- 文件传输（Xftp）
     public const string NavigateBack = "file.back";
+    public const string Refresh = "file.refresh";
+    public const string FileOpen = "file.open";
+    public const string FileOpenLocalTab = "file.openLocalTab";
+    public const string ReturnToTerminal = "file.returnToTerminal";
+    public const string TransferRight = "file.transferRight";
+    public const string TransferLeft = "file.transferLeft";
+    public const string ToggleTransferQueue = "file.toggleTransferQueue";
+    public const string ChangePermissions = "file.permissions";
+    public const string NewFolder = "file.newFolder";
+    public const string FileRename = "file.rename";
+    public const string FileDelete = "file.delete";
 
     // ----- ZMODEM 文件传输（终端字节流里跑）
     public const string ZmodemReceive = "transfer.zmodemReceive";

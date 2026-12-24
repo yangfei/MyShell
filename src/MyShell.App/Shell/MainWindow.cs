@@ -64,12 +64,9 @@ public sealed partial class MainWindow : Component
         window.Children.Add(new MenuBar());
         window.Children.Add(new ToolBar());
         window.Children.Add(new AddressBar());
-        // Xshell 8 的提示条和顶部查找栏（简洁布局模式下一起收起）
-        if (!workspace.SimpleLayout.Value)
-        {
-            if (workspace.HintBarVisible.Value) window.Children.Add(new HintBar());
-            window.Children.Add(new FindBar());
-        }
+        window.Children.Add(new LinkBar());
+        // 顶部查找栏（终端 / 文件共用；简洁布局模式下也保留，方便随时退出查找）
+        window.Children.Add(new FindBar());
         window.Children.Add(new TabBar());
 
         var body = new Div { Class = "sh-body" };
@@ -188,6 +185,7 @@ public sealed partial class MainWindow : Component
             if (_tray is not null && AppIcons.Decode(AppIcons.IconSize(windowHandle, small: true)) is { } trayIcon) _tray.Icon.Icon = trayIcon;
         }
         workspace.Shortcuts.Triggered += OnShortcut;
+        workspace.FileShortcuts.Triggered += OnShortcut;
         workspace.ExitRequested += OnExitRequested;
         var root = Root!;
         // 对话框、剪贴板这些等待结束之后，工作区靠这个调度器回到界面线程
@@ -261,6 +259,7 @@ public sealed partial class MainWindow : Component
     {
         var workspace = Workspace;
         workspace.Shortcuts.Triggered -= OnShortcut;
+        workspace.FileShortcuts.Triggered -= OnShortcut;
         workspace.ExitRequested -= OnExitRequested;
         if (Root is { } root)
         {
@@ -428,20 +427,67 @@ public sealed partial class MainWindow : Component
         // 状态栏右边的 CAP / NUM 跟着大小写锁定、数字锁定刷新
         if (e.PhysicalKey is PhysicalKey.CapsLock or PhysicalKey.NumLock)
             workspace.KeyboardStateVersion.Value++;
-        if (workspace.Dialogs.Current.Peek() is not null || workspace.ContextMenu.Peek() is not null) return;
-        // 工具栏下拉开着的时候：Esc 收起，其他按键不触发主窗口快捷键
-        if (workspace.ToolPopup.Peek() is not null)
+        // 对话框、右键菜单、工具栏下拉 / 菜单栏下拉开着的时候不抢按键，让它们自己处理
+        if (workspace.Dialogs.Current.Peek() is not null || workspace.ContextMenu.Peek() is not null || workspace.ToolPopup.Peek() is not null)
+            return;
+
+        // F1：产品帮助（主菜单里显示 F1）
+        if (e.PhysicalKey == PhysicalKey.F1 && e.Modifiers == KeyModifiers.None)
         {
-            if (e.Key == "Escape") workspace.HideToolPopup();
+            workspace.RunCommand(ShellCommands.OpenHelp);
             e.PreventDefault();
             e.StopPropagation();
             return;
         }
-        if (workspace.Shortcuts.Handle(e))
+
+        // Alt + 菜单助记字母展开对应的顶级菜单
+        if (e.Modifiers == KeyModifiers.Alt && MnemonicKey(e) is { } mnemonic && workspace.MenuBarVisible.Value)
+        {
+            if (MenuBar.OpenByMnemonic(workspace, mnemonic))
+            {
+                e.PreventDefault();
+                e.StopPropagation();
+                return;
+            }
+        }
+
+        var active = workspace.ActiveTab;
+        bool fileMode = active?.Kind == TabKind.Files;
+        bool textFocus = Root?.FocusManager.FocusedElement is InputElement;
+        bool handled;
+        if (fileMode && !textFocus)
+        {
+            // 文件列表有焦点：F5 刷新当前栏，其余用 Xftp 的快捷键表
+            if (e.PhysicalKey == PhysicalKey.F5 && e.Modifiers == KeyModifiers.None)
+            {
+                workspace.RunCommand(ShellCommands.Refresh);
+                handled = true;
+            }
+            else
+            {
+                handled = workspace.FileShortcuts.Handle(e);
+            }
+        }
+        else
+        {
+            handled = workspace.Shortcuts.Handle(e);
+        }
+        if (handled)
         {
             e.PreventDefault();
             e.StopPropagation();
         }
+    }
+
+    /// <summary>Alt 组合键里的助记字母（按逻辑键取，取不到时按物理键）。</summary>
+    static char? MnemonicKey(KeyEvent e)
+    {
+        if (e.Key.Length == 1 && char.IsAsciiLetterOrDigit(e.Key[0])) return char.ToUpperInvariant(e.Key[0]);
+        if (e.PhysicalKey is >= PhysicalKey.KeyA and <= PhysicalKey.KeyZ)
+            return (char)('A' + (e.PhysicalKey - PhysicalKey.KeyA));
+        if (e.PhysicalKey is >= PhysicalKey.Digit0 and <= PhysicalKey.Digit9)
+            return (char)('0' + (e.PhysicalKey - PhysicalKey.Digit0));
+        return null;
     }
 
     /// <summary>
@@ -453,7 +499,9 @@ public sealed partial class MainWindow : Component
         if (e.NewFocus is not null) return;
         Root?.RequestAfterLayout(() =>
         {
-            if (Root?.FocusManager.FocusedElement is not null || Workspace.Dialogs.Current.Peek() is not null) return;
+            // 对话框或菜单弹层正开着的时候不把焦点抢回终端；弹层自己会把焦点放在菜单上
+            if (Root?.FocusManager.FocusedElement is not null || Workspace.Dialogs.Current.Peek() is not null
+                || Workspace.ToolPopup.Peek() is not null || Workspace.ContextMenu.Peek() is not null) return;
             var tab = Workspace.ActiveTab;
             if (tab is not null) tab.FocusRequest.Value++;
             else GetRootElements().FirstOrDefault()?.Focus();

@@ -40,6 +40,7 @@ public sealed class TerminalSession : TerminalDelegate
     readonly SelectionService _selection;
     readonly Action<ReadOnlyMemory<byte>>? _inputLog;
     string _title = "";
+    string _currentDirectory = "";
     volatile ITerminalStreamFilter? _streamFilter;
 
     // 查找
@@ -85,6 +86,12 @@ public sealed class TerminalSession : TerminalDelegate
     public string Title
     {
         get { lock (_gate) return _title; }
+    }
+
+    /// <summary>Shell 通过 OSC 7 报告的当前目录；不知道时为空。</summary>
+    public string CurrentDirectory
+    {
+        get { lock (_gate) return _currentDirectory; }
     }
 
     /// <summary>屏幕上的文字（不带回滚），按行用换行分开。复制、查找、日志用。</summary>
@@ -694,6 +701,12 @@ public sealed class TerminalSession : TerminalDelegate
     public override void SetTerminalTitle(Terminal source, string title)
     {
         lock (_gate) _title = title;
+        Changed?.Invoke(this);
+    }
+
+    public override void SetCurrentDirectory(Terminal source, string path)
+    {
+        lock (_gate) _currentDirectory = path;
         Changed?.Invoke(this);
     }
 

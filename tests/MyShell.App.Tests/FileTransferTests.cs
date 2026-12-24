@@ -132,7 +132,7 @@ public sealed class FileTransferTests
             Assert.Equal("演示会话", filesTab.SessionName.Value);
             Assert.Equal(entry, filesTab.Entry);
             Assert.Same(source, filesTab.SourceTab);
-            Assert.Equal(ConnectionState.Connected, filesTab.State.Value);
+            Assert.Equal(ConnectionState.Idle, filesTab.State.Value);   // 还没读目录前不算已连接
             Assert.Null(filesTab.Connection);
 
             workspace.Tabs.Value = [source, filesTab];

@@ -123,6 +123,9 @@ namespace XtermSharp.Net
         /// </summary>
         public string IconTitle { get; private set; } = "";
 
+        /// <summary>Gets the directory reported by the shell via OSC 7 ("" when unknown).</summary>
+        public string CurrentDirectory { get; private set; } = "";
+
         /// <summary>
         /// Gets a read-only view of the currently active screen buffer.
         /// </summary>
@@ -464,6 +467,18 @@ namespace XtermSharp.Net
             }
 
             terminalDelegate.SetTerminalTitle(this, Title);
+        }
+
+        /// <summary>
+        /// Called by the OSC 7 handler to record the shell working directory.
+        /// </summary>
+        internal void SetCurrentDirectory(string path)
+        {
+            if (!string.IsNullOrEmpty(path) && path != CurrentDirectory)
+            {
+                CurrentDirectory = path;
+                terminalDelegate.SetCurrentDirectory(this, path);
+            }
         }
 
         /// <summary>
