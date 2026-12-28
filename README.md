@@ -121,11 +121,11 @@ The UI language is **Simplified Chinese** (matching the Xshell / Xftp Chinese ed
 
 ### Icons
 
-- App icon (`assets/myshell.ico`, `assets/icons/*.png`, vector source `assets/myshell.svg`): a blue-to-cyan rounded square with a white
-  terminal prompt and a pair of up/down arrows (terminal + file transfer).
+- The main app and Remote Desktop host share the circular panda icon used in title bars, the taskbar and the system tray.
+  The source (`assets/myshell.svg`) embeds the original artwork. The generator exports nine PNG sizes in `assets/icons/` and bundles them in `assets/myshell.ico`.
 - Colorful per-protocol icons (`src/MyShell.App/Assets/protocols/*.svg`): SSH blue, Telnet cyan, Rlogin indigo, local terminal slate (all `>_`),
   SFTP green, FTP amber, FTPS dark amber (arrows), Remote Desktop violet (monitor), serial gray (pins) — shown in the session tree and on tabs.
-- Regenerate with `python tools\icons\build_icons.py` and `python tools\icons\preview_protocols.py`.
+- Install the icon tools with `python -m pip install Pillow resvg-py`, then run `python tools\icons\build_icons.py` and `python tools\icons\preview_protocols.py`.
 
 ## Download
 

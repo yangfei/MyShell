@@ -110,12 +110,12 @@ MyShell 是一个面向 Windows 的开源终端与文件传输工具，目标是
 
 ### 图标
 
-- 程序图标（`assets/myshell.ico`、`assets/icons/*.png`，矢量源 `assets/myshell.svg`）：蓝青渐变的圆角方块，
-  白色的终端提示符「>」加一对上下箭头（终端 + 文件传输）；用在程序文件、窗口标题栏、任务栏和托盘。
+- 主程序和远程桌面宿主共用圆形熊猫图标，窗口标题栏、任务栏和托盘也使用这套图标。
+  `assets/myshell.svg` 内嵌熊猫原图，生成脚本从中导出 9 种尺寸的 `assets/icons/*.png` 和多尺寸图标 `assets/myshell.ico`。
 - 会话类型的彩色图标（`src/MyShell.App/Assets/protocols/*.svg`）：每种协议一个颜色——SSH 蓝、Telnet 青、Rlogin 靛、
   本地终端深灰蓝（都是「>_」），SFTP 青绿、FTP 琥珀、FTPS 深琥珀（都是上下箭头），远程桌面紫色（显示器），串口灰蓝（针脚）；
   显示在会话管理器的会话树和标签上。
-- 重新生成：`python tools\icons\build_icons.py`（程序图标）与 `python tools\icons\preview_protocols.py`（协议图标预览）。
+- 安装生成工具的依赖（`python -m pip install Pillow resvg-py`）后，分别运行 `python tools\icons\build_icons.py`（程序图标）与 `python tools\icons\preview_protocols.py`（协议图标预览）。
 
 ### 会话管理、导入与桌面集成
 

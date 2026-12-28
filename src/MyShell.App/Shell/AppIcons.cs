@@ -5,7 +5,7 @@ using AwAUI.Imaging;
 namespace MyShell.App.Shell;
 
 /// <summary>
-/// 程序图标（MyShell 的标志：蓝青渐变的圆角方块，白色提示符「&gt;」加一对上下箭头）。
+/// MyShell 的圆形熊猫图标。
 /// <para>图标文件（assets/myshell.ico，16 到 256 共 9 个尺寸）编译时嵌进程序，窗口标题栏、任务栏和托盘都从这里取。
 /// 给窗口设置时按它现在的显示缩放挑一个尺寸正好的位图直接用，不做缩放，标题栏和任务栏上都是清晰的。</para>
 /// </summary>
